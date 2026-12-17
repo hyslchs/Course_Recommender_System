@@ -51,3 +51,7 @@ recommendation-architecture.html
 .whl/
 data/artifacts/
 new-vector-data/
+
+# Local presentation sources, exports and build files
+/output/presentation/
+/output/.marp-build/
