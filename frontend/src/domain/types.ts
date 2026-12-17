@@ -228,6 +228,7 @@ export interface SchedulePlan {
 }
 
 export interface ArtifactManifest {
+  public_assets?: Record<string, string>;
   artifact_version: string;
   catalog_schema_version?: string;
   academic_year: number;

@@ -105,6 +105,37 @@ def test_rate_limit_key_rejects_spoofed_or_missing_proxy_headers(monkeypatch):
     assert spoofed == unchanged == fallback == "peer:198.51.100.9"
 
 
+def test_public_assets_match_legacy_data_and_reject_wrong_versions(tmp_path):
+    with _client(tmp_path) as client:
+        manifest = client.get("/api/v1/catalog/manifest")
+        assert manifest.headers["cache-control"] == "no-store"
+        assets = manifest.json()["public_assets"]
+        assert set(assets) == {"catalog.json.gz", "summary.json.gz", "index.json.gz", "vectors.bin"}
+        for name, digest in assets.items():
+            path = f"/api/v1/public-assets/{digest}/{name}"
+            result = client.get(path, headers={"Accept-Encoding": "gzip"})
+            assert result.status_code == 200
+            assert result.headers["content-encoding"] == "gzip"
+            assert result.headers["cache-control"] == "public, max-age=31536000, immutable"
+            assert hashlib.sha256(result.content).hexdigest() == digest
+            identity = client.get(path, headers={"Accept-Encoding": "identity"})
+            assert identity.content == result.content
+            assert "content-encoding" not in identity.headers
+            if name == "summary.json.gz":
+                legacy = client.get("/api/v1/catalog/summary?include_search_index=false")
+                assert result.json() == deserialize_catalog_summary(legacy.json())
+            elif name == "catalog.json.gz":
+                assert result.json() == client.get("/api/v1/catalog/data").json()
+            elif name == "index.json.gz":
+                assert result.json() == client.get("/api/v1/embeddings/index").json()
+            else:
+                assert result.content == client.get("/api/v1/embeddings/data").content
+            stale = client.get(f"/api/v1/public-assets/{'0' * 64}/{name}")
+            assert stale.status_code == 404
+            assert stale.headers["cache-control"] == "no-store"
+        assert client.get(f"/api/v1/public-assets/{digest}/other.bin").status_code == 404
+
+
 def test_health_catalog_and_embedding_api(tmp_path):
     with _client(tmp_path) as client:
         assert client.get("/health/ready").status_code == 200

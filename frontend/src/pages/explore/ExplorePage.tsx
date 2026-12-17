@@ -182,7 +182,8 @@ export function ExplorePage() {
   // Let the paged endpoint handle simple queries. The full local catalogue also
   // resolves the active plan, including manual time overrides, in the same render.
   const useLocalResults = favoritesOnly || filterCount > Number(!!weekday && containsDay) + Number(!!department);
-  const catalogQuery = useCatalog(useLocalResults);
+  const needsCatalog = useLocalResults && (!favoritesOnly || favoriteIds.size > 0);
+  const catalogQuery = useCatalog(needsCatalog);
   const scheduledMeetings = useMemo(
     () => meetingsInPlan(catalogQuery.data ?? [], activePlan),
     [activePlan, catalogQuery.data],
@@ -297,13 +298,13 @@ export function ExplorePage() {
   const serverCourses = useMemo(() => coursesQuery.data?.items ?? [], [coursesQuery.data]);
   const serverTotal = coursesQuery.data?.total ?? 0;
   const serverTotalPages = Math.max(1, coursesQuery.data?.total_pages ?? 1);
-  const fullFilterLoading = useLocalResults && catalogQuery.isPending;
-  const fullFilterError = useLocalResults && catalogQuery.error ? catalogQuery.error.message : "";
+  const fullFilterLoading = needsCatalog && catalogQuery.isPending;
+  const fullFilterError = needsCatalog && catalogQuery.error ? catalogQuery.error.message : "";
   const { filteredCatalog, hiddenConflicts, occupied } = useMemo(() => {
     const filteredCatalog: Course[] = [];
     let hiddenConflicts = 0;
     let occupied: Course | undefined;
-    if (useLocalResults && catalogQuery.data) {
+    if (needsCatalog && catalogQuery.data) {
       const keyword = debouncedQuery.trim().toLocaleLowerCase("zh-Hant");
       const scheduled = new Set(activePlan?.entries.map(entry => entry.courseId));
       for (const course of catalogQuery.data) {
@@ -319,7 +320,7 @@ export function ExplorePage() {
       }
     }
     return { filteredCatalog, hiddenConflicts, occupied };
-  }, [activePlan, catalogQuery.data, containsDay, debouncedQuery, favoriteIds, favoritesOnly, filters, profile, scheduledMeetings, useLocalResults]);
+  }, [activePlan, catalogQuery.data, containsDay, debouncedQuery, favoriteIds, favoritesOnly, filters, profile, scheduledMeetings, needsCatalog]);
   const total = useLocalResults ? filteredCatalog.length : serverTotal;
   const totalPages = useLocalResults ? Math.max(1, Math.ceil(total / PAGE_SIZE)) : serverTotalPages;
   const resultPage = useLocalResults ? Math.min(page, totalPages) : page;

@@ -253,6 +253,13 @@ describe("ExplorePage — complete filter dialog", () => {
     expect(screen.getByRole("button", { name: /上課星期/ })).toHaveTextContent("星期三");
   });
 
+  it("renders empty favorites without fetching the catalog or a results page", async () => {
+    renderPage("/explore?favorites=1");
+    expect(await screen.findByText("還沒有收藏課程")).toBeVisible();
+    expect(apiMocks.getCatalog).not.toHaveBeenCalled();
+    expect(apiMocks.getCourses).not.toHaveBeenCalled();
+  });
+
   it("opens the favorites link and can switch back to the full catalog", async () => {
     const user = userEvent.setup();
     const items = [course(), course({ course_id: "CS102", name_zh: "未收藏的課" })];

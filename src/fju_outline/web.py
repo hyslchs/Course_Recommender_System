@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import logging
 import math
@@ -164,6 +166,17 @@ class CourseLookupRequest(BaseModel):
         return list(dict.fromkeys(cleaned))
 
 
+@dataclass(frozen=True)
+class PublicAsset:
+    digest: str
+    compressed: bytes
+    media_type: str
+
+    @classmethod
+    def build(cls, data: bytes, media_type: str = "application/json") -> PublicAsset:
+        return cls(hashlib.sha256(data).hexdigest(), gzip.compress(data, compresslevel=5, mtime=0), media_type)
+
+
 class ArtifactStore:
     def __init__(
         self,
@@ -212,6 +225,19 @@ class ArtifactStore:
         )
         if len(self.catalog) != self.manifest["course_count"]:
             raise ValueError("Catalog count does not match manifest")
+
+        # Hash the *served* representation, including runtime migrations and
+        # counts. Compress once per release, outside the request path.
+        self.public_assets = {
+            "catalog.json.gz": PublicAsset.build(orjson.dumps(self.catalog)),
+            "summary.json.gz": PublicAsset.build(orjson.dumps({
+                k: v for k, v in self.catalog_summary.items() if k != "search_index"
+            })),
+            "index.json.gz": PublicAsset.build(orjson.dumps(self.index)),
+            "vectors.bin": PublicAsset.build(
+                (artifacts_dir / "course-embeddings.f32").read_bytes(), "application/octet-stream"
+            ),
+        }
 
     @cached_property
     def vector_summary_payload(self) -> dict[str, Any]:
@@ -841,8 +867,26 @@ def register_routes(application: FastAPI) -> None:
         }
 
     @application.get("/api/v1/catalog/manifest")
-    def manifest(request: Request) -> dict[str, Any]:
-        return require_store(request).manifest
+    def manifest(request: Request, response: Response) -> dict[str, Any]:
+        store = require_store(request)
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            **store.manifest,
+            "public_assets": {name: asset.digest for name, asset in store.public_assets.items()},
+        }
+
+    @application.get("/api/v1/public-assets/{digest}/{filename}")
+    def public_asset(request: Request, digest: str, filename: str) -> Response:
+        asset = require_store(request).public_assets.get(filename)
+        if asset is None or digest != asset.digest:
+            raise HTTPException(404, "Unknown asset version", headers={"Cache-Control": "no-store"})
+        headers = {"Cache-Control": "public, max-age=31536000, immutable", "Vary": "Accept-Encoding"}
+        if "gzip" in request.headers.get("accept-encoding", "").lower():
+            headers["Content-Encoding"] = "gzip"
+            body = asset.compressed
+        else:
+            body = gzip.decompress(asset.compressed)
+        return Response(body, media_type=asset.media_type, headers=headers)
 
     @application.get("/api/v1/catalog/history")
     def history(request: Request) -> dict[str, Any]:

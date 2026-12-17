@@ -89,10 +89,46 @@ describe("recommendation asset loading", () => {
     expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/embeddings/data"))).toHaveLength(1);
   });
 
+  it("shares a versioned summary with onboarding and filters, deferring vectors until a topic", async () => {
+    const api = await loadApi();
+    const digest = "a".repeat(64);
+    const public_assets = { "summary.json.gz": digest, "vectors.bin": digest, "index.json.gz": digest };
+    const prefix = "/api/v1/public-assets/" + digest + "/";
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (url, options) => {
+      if (url === "/api/v1/catalog/manifest") return jsonResponse({ ...manifest, public_assets });
+      expect(options?.cache).not.toBe("no-store");
+      if (url === prefix + "summary.json.gz") return jsonResponse(summary);
+      if (url === prefix + "index.json.gz") return jsonResponse(embeddingIndex);
+      if (url === prefix + "vectors.bin") return new Response(vectorBuffer());
+      throw new Error(String(url));
+    });
+    const [onboarding, filters] = await Promise.all([api.getCatalogSummary(), api.preloadRecommendationAssets("filter")]);
+    expect(filters.catalog).toBe(onboarding.courses);
+    expect(filters.courseIds).toEqual(["C1"]);
+    expect(filters.vectors.length).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const topic = await api.preloadRecommendationAssets("search");
+    expect(topic.catalog).toBe(filters.catalog);
+    expect([...topic.vectors]).toEqual([1, 0]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("retries a failed shared summary without starting a vector download", async () => {
+    const api = await loadApi();
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValueOnce(jsonResponse(manifest))
+      .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
+      .mockResolvedValueOnce(jsonResponse(summary));
+    await expect(api.getCatalogSummary()).rejects.toThrow();
+    expect((await api.preloadRecommendationAssets("filter")).catalog).toEqual(summary.courses);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("uses cached course metadata and vectors without a lexical index", async () => {
     const api = await loadApi();
     dbMocks.getRecord.mockImplementation(async (_store: string, id: string) => (
-      id.startsWith("catalog_summary")
+      id.includes("catalog_summary_vector")
         ? { id, data: summary }
         : { id, data: vectorBuffer() }
     ));

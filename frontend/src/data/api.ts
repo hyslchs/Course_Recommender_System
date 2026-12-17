@@ -142,6 +142,14 @@ interface EmbeddingBundleLoad {
   parseMs: number;
 }
 
+/** Only these content-addressed URLs may use the browser/CDN HTTP cache. */
+function publicAssetUrl(manifest: ArtifactManifest, filename: string, fallback: string): string {
+  const digest = manifest.public_assets?.[filename];
+  return digest && /^[a-f0-9]{64}$/.test(digest)
+    ? `/api/v1/public-assets/${digest}/${filename}`
+    : fallback;
+}
+
 export function artifactCacheKey(
   manifest: ArtifactManifest,
   resource: "catalog" | "catalog_summary" | "catalog_summary_vector" | "vectors",
@@ -231,12 +239,25 @@ export function getCourse(courseId: string): Promise<Course> {
   return request;
 }
 
-async function getCatalogSummaryWithSource(): Promise<CatalogSummaryLoad> {
+// The semester manifest is fixed for this tab. Reuse the same decoded courses
+// across onboarding, manual filters and semantic search, including in-flight reads.
+let summaryPromise: Promise<CatalogSummaryLoad> | undefined;
+
+function getCatalogSummaryWithSource(): Promise<CatalogSummaryLoad> {
+  return summaryPromise ??= loadCatalogSummary().catch(error => {
+    summaryPromise = undefined;
+    throw error;
+  });
+}
+
+async function loadCatalogSummary(): Promise<CatalogSummaryLoad> {
   const parseStarted = performance.now();
   const manifest = await getManifest();
-  const key = "department-v2:" + artifactCacheKey(manifest, "catalog_summary_vector", ["catalog-summary.json", "course-search-counts.json"]);
+  const url = publicAssetUrl(manifest, "summary.json.gz", "/api/v1/catalog/summary?include_search_index=false&department_version=2");
+  const key = url.startsWith("/api/v1/public-assets/") ? url
+    : "department-v2:" + artifactCacheKey(manifest, "catalog_summary_vector", ["catalog-summary.json", "course-search-counts.json"]);
   const cached = await getRecord<{ id: string; data: CatalogSummaryPayload | CompressedCatalogSummaryPayload }>("catalogCache", key);
-  const artifact = cached?.data ?? await getJson<CatalogSummaryPayload | CompressedCatalogSummaryPayload>("catalog_summary", "/api/v1/catalog/summary?include_search_index=false&department_version=2");
+  const artifact = cached?.data ?? await getJson<CatalogSummaryPayload | CompressedCatalogSummaryPayload>("catalog_summary", url);
   const decompressStarted = performance.now();
   const summary = "encoding" in artifact ? await decodeCatalogSummary(artifact) : artifact;
   const decompressMs = "encoding" in artifact ? performance.now() - decompressStarted : 0;
@@ -261,10 +282,12 @@ async function decodeCatalogSummary(artifact: CompressedCatalogSummaryPayload): 
 
 export async function getCatalog(): Promise<Course[]> {
   const manifest = await getManifest();
-  const key = "department-v2:" + artifactCacheKey(manifest, "catalog", ["catalog.json", "course-search-counts.json"]);
+  const url = publicAssetUrl(manifest, "catalog.json.gz", "/api/v1/catalog/data?department_version=2");
+  const key = url.startsWith("/api/v1/public-assets/") ? url
+    : "department-v2:" + artifactCacheKey(manifest, "catalog", ["catalog.json", "course-search-counts.json"]);
   const cached = await getRecord<{ id: string; data: Course[] }>("catalogCache", key);
   if (cached) return cached.data;
-  const catalog = await getJson<Course[]>("catalog_data", "/api/v1/catalog/data?department_version=2");
+  const catalog = await getJson<Course[]>("catalog_data", url);
   await putRecord("catalogCache", { id: key, data: catalog });
   return catalog;
 }
@@ -274,25 +297,25 @@ async function getEmbeddingBundleWithSource(): Promise<EmbeddingBundleLoad> {
   const manifest = await getManifest();
   const key = artifactCacheKey(manifest, "vectors", ["embedding-index.json", "course-embeddings.f32"]);
   const [index, cached] = await Promise.all([
-    getJson<EmbeddingIndex>("embeddings_index", "/api/v1/embeddings/index"),
+    getJson<EmbeddingIndex>("embeddings_index", publicAssetUrl(manifest, "index.json.gz", "/api/v1/embeddings/index")),
     getRecord<{ id: string; data: ArrayBuffer }>("catalogCache", key),
   ]);
   let data = cached?.data;
   if (!data) {
     const { response, data: body } = await timedFetch(
       "embeddings_data",
-      "/api/v1/embeddings/data",
+      publicAssetUrl(manifest, "vectors.bin", "/api/v1/embeddings/data"),
       undefined,
       (response) => response.arrayBuffer(),
     );
     if (!response.ok) throw new Error("無法下載課程向量");
     data = body;
-    await putRecord("catalogCache", { id: key, data });
   }
   const vectors = new Float32Array(data);
   if (vectors.length !== index.course_ids.length * index.dimension) {
     throw new Error("課程向量與索引版本不一致");
   }
+  if (!cached) await putRecord("catalogCache", { id: key, data });
   return {
     data: { manifest, index, vectors },
     source: cached ? "indexed_db" : "network",
@@ -322,7 +345,17 @@ export function getRecommendationAssetState(): RecommendationAssetState {
 }
 
 /** Share the background download with the first recommendation request. */
-export function preloadRecommendationAssets(origin: "prefetch" | "search" = "search"): Promise<RecommendationAssets> {
+export function preloadRecommendationAssets(origin: "prefetch" | "search" | "filter" = "search"): Promise<RecommendationAssets> {
+  if (origin === "filter") {
+    return Promise.all([getCatalogSummaryWithSource(), getManifest()]).then(([summary, manifest]) => ({
+      catalog: summary.data.courses,
+      courseIds: summary.data.course_ids,
+      vectors: new Float32Array(),
+      dimension: manifest.dimension,
+      manifest,
+      assetSource: summary.source,
+    }));
+  }
   if (origin === "prefetch") recommendationPrefetchRequested = true;
   if (recommendationAssetsPromise) return recommendationAssetsPromise;
   recommendationAssetsReady = false;

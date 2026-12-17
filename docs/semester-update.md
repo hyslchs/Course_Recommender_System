@@ -46,6 +46,18 @@
 - 收藏保留歷史紀錄。已修課程以舊課程編號找回原始資料，再用相同課號和課名比對，避免僅憑同名自動排除。此比對無法判斷正式抵免資格。
 - 每次更新後請重新整理已開啟的分頁，避免繼續使用舊學期的記憶體快取。
 
+## 公開課程資料的快取
+
+網站從 `/api/v1/catalog/manifest` 取得當前版本。此清單每次重新開站都會更新。後端啟動時會先壓縮完整目錄、推薦摘要、索引與向量，並依未壓縮的內容計算 SHA-256 識別碼。各檔的網址為 `/api/v1/public-assets/{識別碼}/{檔名}`，可快取一年。內容改變時網址也會改變。未命中且版本已過期時，主機回傳 404 並禁止快取，重新整理頁面即可取得新清單。
+
+[Cloudflare 預設快取副檔名](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/#default-cached-file-extensions)包含 GZ 和 BIN。部署後對同一個公開資源網址連續發送兩次 GET，檢查第二次的 `CF-Cache-Status` 是否為 `HIT`。若仍為 `DYNAMIC`，請檢查站台是否有略過 API 的規則。需要自訂規則時，可將下列範圍設為「符合快取資格」並遵守來源的 Cache-Control。保留完整路徑作為快取鍵，避免跨學期使用到舊檔。
+
+```text
+(http.host eq "crs.sixhuang.com" and http.request.method eq "GET" and starts_with(http.request.uri.path, "/api/v1/public-assets/"))
+```
+
+請勿將規則擴大到整個 API，尤其是版本清單、查詢、AI 判讀及分析服務。快取命中可減少來源主機傳輸量，第一次使用的學生仍需從網路下載對應資料。
+
 ## 正式站另行部署
 
 本機資料夾受 Git 忽略。正式站需要另外準備含 `vector/`、`canonical/`、`bundle-lock.json` 與對應 `model-cache/` 的完整資料包。更新工具沿用本機模型快取，不會把模型複製進資料包。部署時須指定 `CRS_ARTIFACT_BUNDLE_DIR` 指向新包，使用相容的程式版本並完成 Linux 部署驗證。不要將本機的 .env、學生資料、分析記錄或原始下載目錄放入部署包。

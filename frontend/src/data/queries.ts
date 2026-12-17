@@ -198,23 +198,20 @@ export interface RecommendationSources {
 export function useRecommendationSources(parseConditions: boolean) {
   return useMutation({
     mutationFn: async ({ text, filters, touched, profile }: { text: string; filters: RecommendFilters; touched: Set<string>; profile?: Profile }): Promise<RecommendationSources> => {
-      const assetStarted = performance.now();
-      const initialAssetState = typeof getRecommendationAssetState === "function"
-        ? getRecommendationAssetState()
-        : "network";
-      const assetPromise = preloadRecommendationAssets("search");
-      const [{ assets, waitMs: assetWaitMs }, plan] = await Promise.all([
-        assetPromise.then((assets) => ({ assets, waitMs: performance.now() - assetStarted })),
-        text && parseConditions ? parseSearchPlan(text) : {
-          version: text ? "topic-only" : "manual", semanticQuery: text, filters: [], unsupported: [],
-          options: {
-            weekdays: [], sections: [], creditFilters: [], teachingLanguages: [], materialLanguages: [],
-            requiredElectiveFilters: [], divisions: [], courseTagFilters: [], assessmentStyle: [],
-          },
-        } satisfies SearchPlan,
-      ]);
+      const plan: SearchPlan = text && parseConditions ? await parseSearchPlan(text) : {
+        version: text ? "topic-only" : "manual", semanticQuery: text, filters: [], unsupported: [],
+        options: {
+          weekdays: [], sections: [], creditFilters: [], teachingLanguages: [], materialLanguages: [],
+          requiredElectiveFilters: [], divisions: [], courseTagFilters: [], assessmentStyle: [],
+        },
+      };
       const appliedFilters = applySearchPlan(filters, plan, touched, profile);
       const subjectQuery = plan.semanticQuery.trim();
+      const assetStarted = performance.now();
+      const initialAssetState = subjectQuery && typeof getRecommendationAssetState === "function"
+        ? getRecommendationAssetState()
+        : "network";
+      const assetsPromise = preloadRecommendationAssets(subjectQuery ? "search" : "filter");
       const embeddingStarted = performance.now();
       const queryPromise = !subjectQuery ? Promise.resolve({
         vector: undefined, weekly: undefined, queryCacheState: "unknown" as QueryCacheState, requestMs: 0,
@@ -228,7 +225,11 @@ export function useRecommendationSources(parseConditions: boolean) {
           queryCacheState: "unknown" as QueryCacheState,
           requestMs: performance.now() - embeddingStarted,
         }));
-      const query = await queryPromise;
+      // Topic encoding does not depend on the local vector download.
+      const [{ assets, waitMs: assetWaitMs }, query] = await Promise.all([
+        assetsPromise.then(assets => ({ assets, waitMs: performance.now() - assetStarted })),
+        queryPromise,
+      ]);
       const assetState = initialAssetState === "network" && assets.assetSource === "indexed_db"
         ? "indexed_db"
         : initialAssetState;

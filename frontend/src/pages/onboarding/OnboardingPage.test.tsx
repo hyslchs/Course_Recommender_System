@@ -14,7 +14,7 @@ import type { DepartmentCatalog, Profile } from "@/domain/types";
 const apiMocks = vi.hoisted(() => ({
   askCourseAssistant: vi.fn(),
   embedQuery: vi.fn(),
-  getCatalog: vi.fn(),
+  getCatalogSummary: vi.fn(),
   getClassGroups: vi.fn(),
   getCourses: vi.fn(),
   getCoursesByIds: vi.fn(),
@@ -102,7 +102,7 @@ beforeEach(() => {
   dbMocks.putRecord.mockResolvedValue(undefined);
   apiMocks.getDepartmentCatalog.mockResolvedValue(catalog);
   apiMocks.getClassGroups.mockResolvedValue([]);
-  apiMocks.getCatalog.mockResolvedValue([]);
+  apiMocks.getCatalogSummary.mockResolvedValue({ courses: [] });
 });
 afterEach(() => cleanup());
 

@@ -196,7 +196,8 @@ export function RecommendPage() {
   const [candidateCount, setCandidateCount] = useState(0);
   // A mutation, so only the newest run drives `loading`/`error` and a superseded
   // response can no longer overwrite fresher results.
-  const parseConditions = useFeatures().data?.search_plan_enabled === true;
+  const features = useFeatures().data;
+  const parseConditions = features?.search_plan_enabled === true;
   const sources = useRecommendationSources(parseConditions);
   const loading = sources.isPending;
   const errorMessage = sources.error?.message ?? "";
@@ -246,13 +247,16 @@ export function RecommendPage() {
     });
     return () => cancelAnimationFrame(frame);
   }, [isDesktop, lastEmbedding, loading]);
-  useEffect(() => {
-    // The promise is shared with the button-triggered request, so a click never
-    // downloads a second copy of the catalog or vectors. Assets do not depend
-    // on profile data, so begin as soon as the route mounts rather than waiting
-    // for the local profile read to finish.
-    void preloadRecommendationAssets("prefetch").catch(() => undefined);
-  }, []);
+  // A restored query is not a new search. Only prefetch after user input,
+  // and wait for the planner if the text might contain only constraints.
+  const editInterest = (value: string) => {
+    setInterest(value);
+    setManualOnly(false);
+    setValidationError("");
+    if (value.trim() && features?.search_plan_enabled === false) {
+      void preloadRecommendationAssets("prefetch").catch(() => undefined);
+    }
+  };
 
   const creditOptions = useMemo(() => (facets.credits ?? [])
     .map((item) => Number(item.value))
@@ -432,6 +436,7 @@ export function RecommendPage() {
     applyFilters(clearFilters(filters), { silent: true });
   };
   const openFilters = () => {
+    void preloadRecommendationAssets("filter").catch(() => undefined);
     openedAt.current = filterRevision.current;
     filterOrigin.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     track("feature_clicked", { feature: isDesktop ? "open_full_filter" : "open_filter_drawer" });
@@ -579,7 +584,7 @@ export function RecommendPage() {
               placeholder={parseConditions ? "例如，想用 Python 分析資料，不要早八" : "例如，用 Python 分析資料"}
               rows={2}
               value={interest}
-              onChange={(event) => { setInterest(event.target.value); setManualOnly(false); setValidationError(""); }}
+              onChange={(event) => editInterest(event.target.value)}
             />
             <div className="recommend-query-actions">
               <Button ref={filterTrigger} aria-haspopup="dialog" aria-expanded={filterSurface !== null}
@@ -613,8 +618,7 @@ export function RecommendPage() {
               {(parseConditions ? topicExamples : [topicExamples[0], "資料視覺化"]).map(example => (
                 <Button className="topic-example min-h-11" key={example} size="sm" variant="secondary" onPress={() => {
                   track("feature_clicked", { feature: "use_topic_example" });
-                  setInterest(example);
-                  setValidationError("");
+                  editInterest(example);
                   queryInput.current?.focus();
                 }}>
                   {example}

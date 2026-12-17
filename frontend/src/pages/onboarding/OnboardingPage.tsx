@@ -18,7 +18,7 @@ import {
 } from "@heroui/react";
 import { BackupImport } from "@/pages/data/BackupImport";
 import { departmentNamesMatch } from "@/domain/department";
-import { getCatalog } from "@/data/api";
+import { getCatalogSummary } from "@/data/api";
 import { useClassGroups, useDepartmentCatalog } from "@/data/queries";
 import { getAllRecords, putRecord } from "@/data/db";
 import { courseConflicts, inferProfileStudyLevel, meetingsConflict } from "@/domain/eligibility";
@@ -38,7 +38,7 @@ import { coursesInPlan } from "@/domain/scheduleUtils";
 import { useLocalDataReady, useLocalDataState, useProfile } from "@/hooks/localData";
 import { useSchedulePlans } from "@/hooks/useSchedulePlans";
 import { StateAlert, useFeedback } from "@/components/ui";
-import type { CompletedCourse, Course, Profile } from "@/domain/types";
+import type { CompletedCourse, CourseSummary, Profile } from "@/domain/types";
 
 import { currentYear, currentTerm, completedCourseIds } from "@/domain/semester";
 const GRADES = [1, 2, 3, 4];
@@ -223,7 +223,7 @@ export function OnboardingPage() {
       const savedProfile = toProfile(profile, draft, selectedDepartment);
       await putRecord("profile", savedProfile);
       if (autoAddRequiredCourses) {
-        const catalog = await getCatalog();
+        const { courses: catalog } = await getCatalogSummary();
         const requiredCourses = selectRequiredCourses(catalog, savedProfile);
         const completed = await getAllRecords<CompletedCourse & { id: string }>("completedCourses");
         const completedIds = completedCourseIds(completed);
@@ -250,7 +250,7 @@ export function OnboardingPage() {
         ));
         const nextFixedEntries = [...retainedFixedEntries, ...fixedAdditions];
         const fixedMeetings = nextFixedEntries.flatMap((entry) => entry.meetings);
-        const additions: Course[] = [];
+        const additions: CourseSummary[] = [];
         for (const course of requiredCourses) {
           if (existingIds.has(course.course_id) || completedIds.has(course.course_id)) continue;
           const courseConflict = courseConflicts(course, [...scheduled, ...additions]);

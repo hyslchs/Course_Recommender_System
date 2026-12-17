@@ -24,7 +24,9 @@ flowchart TD
 
 ## 搜尋排名
 
-推薦頁採用[消融實驗 C 組](../evaluation/ablation/README.md)。瀏覽器向 `/api/v1/catalog/summary?include_search_index=false` 取得不含關鍵字索引的課程摘要。原有摘要網址仍支援舊版用戶端。
+推薦頁採用[消融實驗 C 組](../evaluation/ablation/README.md)。自動排必修與推薦共用同一份不含關鍵字索引的課程摘要。瀏覽器依[版本清單](semester-update.md#公開課程資料的快取)讀取摘要，舊版介面 `/api/v1/catalog/summary?include_search_index=false` 仍可使用。
+
+開啟手動篩選時只準備摘要。若未啟用 AI 判讀，使用者輸入主題或選範例後才預載課程向量。若啟用 AI 判讀，則等待判讀完成，確認有主題才載入向量。送出主題時，下載課程資料與計算查詢向量可同時進行。
 
 在上述架構中，主題排序使用[第二階段 D 組](../evaluation/aggregation/README.md)。主題只轉成一次向量。每門課的總分等於整體課程向量內積乘以 0.7，加上相似度最高的逐週區塊內積乘以 0.3。沒有進度的課只用原本的整體分數。前端在所有合格候選中排序，同分依目錄順序。合併班別後預設顯示前 20 門。只有篩選條件時不產生查詢向量。沒有新增 LLM 重排，課表推薦另有自己的排序。
 

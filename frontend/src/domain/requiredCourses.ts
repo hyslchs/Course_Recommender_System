@@ -1,6 +1,6 @@
 import { departmentNamesMatch, sameDepartment } from "./department";
 import { inferProfileStudyLevel } from "./eligibility";
-import type { Course, Profile } from "./types";
+import type { CourseSummary, Profile } from "./types";
 
 /**
  * The 115-1 catalog does not give the shared all-university courses the same
@@ -49,11 +49,11 @@ function coreDepartmentBase(value: string | null | undefined): string {
   return result;
 }
 
-function isDepartmentCoreLabel(course: Course): boolean {
+function isDepartmentCoreLabel(course: CourseSummary): boolean {
   return DEPARTMENT_CORE_SUFFIXES.some((suffix) => (course.department || course.raw_department || "").endsWith(suffix));
 }
 
-function profileDepartmentAliases(profile: Profile, catalog: Course[]): string[] {
+function profileDepartmentAliases(profile: Profile, catalog: CourseSummary[]): string[] {
   const aliases = [profile.department, profile.official_department_name_zh];
   for (const course of catalog) {
     if (sameDepartment(course, profile)) aliases.push(course.department, course.audience_department);
@@ -61,14 +61,14 @@ function profileDepartmentAliases(profile: Profile, catalog: Course[]): string[]
   return [...new Set(aliases.filter((value): value is string => Boolean(value)))];
 }
 
-function matchesDepartmentCore(course: Course, profile: Profile, catalog: Course[]): boolean {
+function matchesDepartmentCore(course: CourseSummary, aliases: string[]): boolean {
   if (!isDepartmentCoreLabel(course)) return false;
   const base = coreDepartmentBase(course.department || course.raw_department);
   if (!base) return false;
-  return profileDepartmentAliases(profile, catalog).some((alias) => departmentNamesMatch(base, alias));
+  return aliases.some((alias) => departmentNamesMatch(base, alias));
 }
 
-function matchesSharedCollege(course: Course, profile: Profile): boolean {
+function matchesSharedCollege(course: CourseSummary, profile: Profile): boolean {
   const label = course.department || course.raw_department || "";
   const separator = label.indexOf("-");
   if (separator !== 2) return false;
@@ -79,7 +79,7 @@ function matchesSharedCollege(course: Course, profile: Profile): boolean {
   return Boolean(code && SHARED_COLLEGE_CODES[group]?.has(code));
 }
 
-function matchesSharedRequiredCourse(course: Course, profile: Profile): boolean {
+function matchesSharedRequiredCourse(course: CourseSummary, profile: Profile): boolean {
   const label = course.department || course.raw_department || "";
   if (!label.includes("-")) return false;
   if (label.startsWith("IT-") || label.startsWith("LT-") || label.startsWith("ET-")) {
@@ -109,12 +109,12 @@ function matchesSharedRequiredCourse(course: Course, profile: Profile): boolean 
   return profile.grade === 1 && course.name_zh.startsWith("外國語文(");
 }
 
-function isDeferredLanguageCourse(course: Course): boolean {
+function isDeferredLanguageCourse(course: CourseSummary): boolean {
   const label = course.department || course.raw_department || "";
   return label.startsWith("CT-") || label.startsWith("FT-");
 }
 
-function matchesAcademicYear(course: Course, profile: Profile): boolean {
+function matchesAcademicYear(course: CourseSummary, profile: Profile): boolean {
   const configuredGrade = DEPARTMENT_CORE_GRADES[course.name_zh];
   if (configuredGrade !== undefined && isDepartmentCoreLabel(course)) {
     return configuredGrade === profile.grade;
@@ -122,12 +122,12 @@ function matchesAcademicYear(course: Course, profile: Profile): boolean {
   return course.grade == null || course.grade === profile.grade;
 }
 
-function matchesClassGroup(course: Course, profile: Profile): boolean {
+function matchesClassGroup(course: CourseSummary, profile: Profile): boolean {
   if (!course.class_group) return true;
   return Boolean(profile.classGroup && course.class_group === profile.classGroup);
 }
 
-function candidateIsRequired(course: Course, profile: Profile, catalog: Course[]): boolean {
+function candidateIsRequired(course: CourseSummary, profile: Profile, aliases: string[]): boolean {
   if (course.required_elective_name !== "必修") return false;
   // Chinese and foreign-language classes are assigned by placement or waiver;
   // they must be added manually after the university publishes the result.
@@ -135,11 +135,11 @@ function candidateIsRequired(course: Course, profile: Profile, catalog: Course[]
   if (course.division !== profile.division || !matchesAcademicYear(course, profile)) return false;
   if (!matchesClassGroup(course, profile)) return false;
   if (sameDepartment(course, profile)) return true;
-  if (matchesDepartmentCore(course, profile, catalog)) return true;
+  if (matchesDepartmentCore(course, aliases)) return true;
   return matchesSharedRequiredCourse(course, profile);
 }
 
-function requirementKey(course: Course): string {
+function requirementKey(course: CourseSummary): string {
   const department = course.department || course.raw_department || "";
   if (department.startsWith("CT-") || department.startsWith("FT-")) {
     return `${department}|${course.name_zh}`;
@@ -148,7 +148,7 @@ function requirementKey(course: Course): string {
 }
 
 /** Return the class groups currently present for the selected department. */
-export function getClassGroupOptions(catalog: Course[], profile: Profile): string[] {
+export function getClassGroupOptions(catalog: CourseSummary[], profile: Profile): string[] {
   return [...new Set(
     catalog
       .filter((course) => course.division === profile.division && sameDepartment(course, profile))
@@ -162,11 +162,12 @@ export function getClassGroupOptions(catalog: Course[], profile: Profile): strin
  * contains parallel sections for the same requirement; adding every row would
  * incorrectly put several alternatives into the timetable.
  */
-export function selectRequiredCourses(catalog: Course[], profile: Profile): Course[] {
+export function selectRequiredCourses<T extends CourseSummary>(catalog: T[], profile: Profile): T[] {
+  const aliases = profileDepartmentAliases(profile, catalog);
   const candidates = catalog
-    .filter((course) => candidateIsRequired(course, profile, catalog))
+    .filter((course) => candidateIsRequired(course, profile, aliases))
     .sort((left, right) => left.course_id.localeCompare(right.course_id));
-  const selected = new Map<string, Course>();
+  const selected = new Map<string, T>();
   for (const course of candidates) {
     const key = requirementKey(course);
     if (!selected.has(key)) selected.set(key, course);

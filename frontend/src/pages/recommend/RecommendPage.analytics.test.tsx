@@ -346,6 +346,7 @@ describe("recommend page analytics", () => {
     await waitFor(() => expect(eventsNamed("search")).toHaveLength(1));
     expect(apiMocks.embedQueryDetailed).not.toHaveBeenCalled();
     expect(apiMocks.embedQuery).not.toHaveBeenCalled();
+    expect(apiMocks.preloadRecommendationAssets.mock.calls).toEqual([["filter"]]);
     expect(rankMock.mock.calls.at(-1)?.[0]).toMatchObject({ filterOnly: true, preferredWeekdays: [5] });
     expect(screen.getByText("只依條件篩選")).toBeInTheDocument();
     expect(await screen.findByLabelText("搜尋語句判讀")).toHaveTextContent("未呼叫，這次只套用篩選");
