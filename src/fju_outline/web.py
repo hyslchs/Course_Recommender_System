@@ -658,6 +658,13 @@ def _openai_api_key_configured() -> bool:
     return bool(os.environ.get("OPENAI_API_KEY", "").strip())
 
 
+def _ai_feature_configured(flag: str) -> bool:
+    # Preserve existing installations without flags. An explicit invalid value fails closed.
+    return _openai_api_key_configured() and os.environ.get(flag, "1").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
 def _api_docs_enabled() -> bool:
     explicit = os.environ.get("FJU_ENABLE_API_DOCS", "").strip().lower()
     if explicit in {"1", "true", "yes", "on"}:
@@ -746,9 +753,9 @@ def create_app(
             except Exception as exc:  # noqa: BLE001
                 logger.error("security_event=artifact_integrity_failure error_type=%s", type(exc).__name__)
                 app.state.runtime_error = "Runtime unavailable"
-        if app.state.store is not None and app.state.rag_service is None and app.state.ai_configured:
+        if app.state.store is not None and app.state.rag_service is None and assistant_configured:
             app.state.rag_service = _build_rag_service(app.state.store.catalog)
-        if app.state.store is not None and app.state.search_plan_service is None and app.state.ai_configured:
+        if app.state.store is not None and app.state.search_plan_service is None and search_configured:
             app.state.search_plan_service = _build_search_plan_service(app.state.store.facets())
         yield
 
@@ -763,9 +770,11 @@ def create_app(
     )
     application.state.store = store
     application.state.query_encoder = query_encoder
-    application.state.ai_configured = _openai_api_key_configured()
-    application.state.rag_service = rag_service if application.state.ai_configured else None
-    application.state.search_plan_service = search_plan_service if application.state.ai_configured else None
+    assistant_configured = _ai_feature_configured("FJU_AI_ASSISTANT_ENABLED")
+    search_configured = _ai_feature_configured("FJU_SEARCH_PLAN_ENABLED")
+    application.state.rag_service = rag_service if assistant_configured else None
+    application.state.search_plan_service = search_plan_service if search_configured else None
+
     application.state.analytics_store = analytics_store
     application.state.runtime_error = None
     application.state.rate_limiter = RateLimiter()
@@ -841,6 +850,12 @@ def register_routes(application: FastAPI) -> None:
             raise HTTPException(status_code=503, detail=request.app.state.runtime_error or "Artifacts unavailable")
         return store
 
+    def search_available() -> bool:
+        return application.state.search_plan_service is not None and _openai_api_key_configured()
+
+    def assistant_available() -> bool:
+        return application.state.rag_service is not None and _openai_api_key_configured()
+
     @application.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "alive"}
@@ -856,14 +871,10 @@ def register_routes(application: FastAPI) -> None:
             "course_count": request.app.state.store.manifest.get("course_count"),
             "artifact_version": request.app.state.store.manifest["artifact_version"],
             "model_name": request.app.state.store.manifest["model_name"],
-            "query_planner_mode": "llm" if request.app.state.search_plan_service is not None else "disabled",
+            "query_planner_mode": "llm" if search_available() else "disabled",
             "weekly_scores_enabled": request.app.state.store.weekly is not None,
             "compound_query_enabled": _compound_enabled(),
-            "ai_assistant_enabled": (
-                request.app.state.rag_service is not None
-                and request.app.state.ai_configured
-                and _openai_api_key_configured()
-            ),
+            "ai_assistant_enabled": assistant_available(),
         }
 
     @application.get("/api/v1/catalog/manifest")
@@ -1049,7 +1060,7 @@ def register_routes(application: FastAPI) -> None:
     @application.get("/api/v1/features")
     def features() -> dict[str, Any]:
         return {
-            "search_plan_enabled": application.state.search_plan_service is not None,
+            "search_plan_enabled": search_available(),
             "search_plan_version": SEARCH_PLAN_VERSION,
             "compound_query_enabled": _compound_enabled(),
             "query_analysis_version": ANALYSIS_VERSION,
@@ -1060,11 +1071,7 @@ def register_routes(application: FastAPI) -> None:
             "analytics_instrumentation_v3": (
                 application.state.analytics_store is not None and _analytics_instrumentation_v3_enabled()
             ),
-            "ai_assistant_enabled": (
-                application.state.rag_service is not None
-                and application.state.ai_configured
-                and _openai_api_key_configured()
-            ),
+            "ai_assistant_enabled": assistant_available(),
             "ai_model": os.environ.get("FJU_AI_MODEL", "gpt-5.6-luna"),
             "ai_max_question_chars": _ai_max_question_chars(),
         }
@@ -1180,7 +1187,7 @@ def register_routes(application: FastAPI) -> None:
         if not _allow_rate_limit(request, request.app.state.ai_rate_limiter, "search_plan"):
             raise HTTPException(status_code=429, detail="搜尋需求判讀過於頻繁，請稍後再試。")
         service = request.app.state.search_plan_service
-        if not _openai_api_key_configured() or service is None:
+        if not search_available():
             raise HTTPException(status_code=503, detail="自動搜尋判讀目前無法使用，請先到「探索課程」使用手動篩選。")
         try:
             return JSONResponse(service.parse(payload.text), headers={"Cache-Control": "no-store"})
@@ -1191,13 +1198,9 @@ def register_routes(application: FastAPI) -> None:
     def ai_ask(payload: AIAskRequest, request: Request) -> dict[str, Any]:
         if not _allow_rate_limit(request, request.app.state.ai_rate_limiter, "ai_ask"):
             raise HTTPException(status_code=429, detail="AI 詢問過於頻繁，請稍後再試。")
-        if not _openai_api_key_configured() or not request.app.state.ai_configured:
-            logger.info("security_event=ai_feature_disabled reason=missing_api_key")
-            raise HTTPException(status_code=503, detail="AI 小幫手尚未設定 API key")
+        if not assistant_available():
+            raise HTTPException(status_code=503, detail="AI 課程助理目前未啟用。")
         service = request.app.state.rag_service
-        if service is None:
-            logger.info("security_event=ai_provider_unavailable")
-            raise HTTPException(status_code=503, detail="AI 小幫手尚未設定 API key")
         try:
             return service.ask(payload)
         except RagError as exc:

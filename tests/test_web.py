@@ -423,6 +423,40 @@ def test_missing_api_key_blocks_even_an_injected_rag_service(tmp_path, monkeypat
         assert client.get("/api/v1/features").json()["ai_assistant_enabled"] is False
 
 
+@pytest.mark.parametrize("search,assistant", [(True, False), (False, True), (False, False), (True, True)])
+def test_search_and_assistant_switches_are_independent(tmp_path, monkeypatch, search, assistant):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("FJU_SEARCH_PLAN_ENABLED", str(int(search)))
+    monkeypatch.setenv("FJU_AI_ASSISTANT_ENABLED", str(int(assistant)))
+    built = []
+
+    class Provider:
+        def parse(self, text):
+            return {"semanticQuery": text}
+
+        def ask(self, payload):
+            return {"answer": "ok"}
+
+    def build(name):
+        built.append(name)
+        return Provider()
+
+    monkeypatch.setattr(web_module, "_build_rag_service", lambda _: build("assistant"))
+    monkeypatch.setattr(web_module, "_build_search_plan_service", lambda _: build("search"))
+    with _client(tmp_path) as client:
+        assert ("search" in built) == search
+        assert ("assistant" in built) == assistant
+        features = client.get("/api/v1/features").json()
+        ready = client.get("/health/ready").json()
+        assert features["search_plan_enabled"] is search
+        assert ready["query_planner_mode"] == ("llm" if search else "disabled")
+        assert features["ai_assistant_enabled"] is ready["ai_assistant_enabled"] is assistant
+        plan = client.post("/api/v1/search-plan", json={"text": "Python"})
+        question = client.post("/api/v1/ai/ask", json={"question": "Python", "context": {}, "hard_constraints": {}})
+        assert plan.status_code == (200 if search else 503)
+        assert question.status_code == (200 if assistant else 503)
+
+
 def test_ai_request_body_limit_is_preserved(tmp_path):
     with _client(tmp_path) as client:
         response = client.post(

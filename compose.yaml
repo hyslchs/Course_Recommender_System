@@ -10,6 +10,8 @@ services:
       - .env
     environment:
       FJU_RECOMMENDER_ARTIFACTS_DIR: /app/data/vector
+      FJU_SEARCH_PLAN_ENABLED: ${FJU_SEARCH_PLAN_ENABLED:-1}
+      FJU_AI_ASSISTANT_ENABLED: ${FJU_AI_ASSISTANT_ENABLED:-0}
     volumes:
       - ./data/runtime:/app/data/runtime
     healthcheck:
