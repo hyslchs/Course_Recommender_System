@@ -7,6 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - run: bash -n deploy.sh && PYTHONPATH=src python3 -S scripts/verify_artifact_bundle.py --help
       - uses: actions/setup-python@v6
         with: { python-version: "3.11" }
       - run: pip install -e ".[test]"
@@ -24,7 +25,7 @@ jobs:
         working-directory: frontend
       # The webfont tiers are built from committed codepoint lists (the frontend
       # Docker stage only COPYs frontend/, so data/ is unreachable there). This
-      # regenerates them from the real catalogue and fails if they have drifted.
+      # regenerates them from the catalogue character inventory and UI sources.
       - run: pip install 'fonttools>=4.63' brotli
       - run: python frontend/scripts/font-tiers.py
       - run: git diff --exit-code -- frontend/scripts/font-tiers

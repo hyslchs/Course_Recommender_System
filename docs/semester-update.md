@@ -49,3 +49,25 @@
 ## 正式站另行部署
 
 本機資料夾受 Git 忽略。正式站需要另外準備含 `vector/`、`canonical/`、`bundle-lock.json` 與對應 `model-cache/` 的完整資料包。更新工具沿用本機模型快取，不會把模型複製進資料包。部署時須指定 `CRS_ARTIFACT_BUNDLE_DIR` 指向新包，使用相容的程式版本並完成 Linux 部署驗證。不要將本機的 .env、學生資料、分析記錄或原始下載目錄放入部署包。
+
+換學期時在本機執行 `python frontend/scripts/font-tiers.py --catalog data/artifacts/版本名稱/vector/catalog.json`。將產生的單字清單及兩份字型分組一併提交。GitHub 會依單字清單、科系表與介面文字重建分組，不需要完整課程資料。
+
+先備份正式站資料庫。在主機更新部署腳本後，執行下列命令。第一步只建置，請記下最後印出的完整映像檔識別碼。
+
+```bash
+export CRS_ARTIFACT_BUNDLE_DIR="$HOME/crs-artifact-bundles/版本名稱"
+./deploy.sh --build-only
+```
+
+以該識別碼啟動獨立測試容器，僅對主機本身開放，使用獨立的資料目錄。確認學期、筆數、逐週推薦、查詢及排課均正常後，才執行 `./deploy.sh --activate sha256:完整識別碼`。若主分支或映像檔有變動，請重新建置和測試。切換時會短暫停止舊容器，若健康檢查失敗，腳本會嘗試重新啟動舊容器。
+
+換學期時在本機執行 `python frontend/scripts/font-tiers.py --catalog data/artifacts/版本名稱/vector/catalog.json`。將產生的單字清單及兩份字型分組一併提交。GitHub 會依單字清單、科系表與介面文字重建分組，不需要完整課程資料。
+
+先備份正式站資料庫。在主機更新部署腳本後，執行下列命令。第一步只建置，請記下最後印出的完整映像檔識別碼。
+
+```bash
+export CRS_ARTIFACT_BUNDLE_DIR="$HOME/crs-artifact-bundles/版本名稱"
+./deploy.sh --build-only
+```
+
+以該識別碼啟動獨立測試容器，僅對主機本身開放，使用獨立的資料目錄。確認學期、筆數、逐週推薦、查詢及排課均正常後，才執行 `./deploy.sh --activate sha256:完整識別碼`。若主分支或映像檔有變動，請重新建置和測試。切換時會短暫停止舊容器，若健康檢查失敗，腳本會嘗試重新啟動舊容器。

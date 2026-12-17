@@ -209,3 +209,23 @@ def test_deploy_preflight_runs_before_cutover_stop_and_keeps_rollback():
     assert "docker network create" not in source
     assert "docker network rm" not in source
     assert "docker compose down" not in source
+
+
+def test_deploy_rejects_untested_image_before_network_or_cutover(tmp_path):
+    result = subprocess.run(
+        ["bash", str(DEPLOY), "--activate", "latest"],
+        env={**os.environ, "CRS_ARTIFACT_BUNDLE_DIR": str(tmp_path)},
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "provide the tested image ID" in result.stderr
+
+
+def test_deploy_rejects_untested_image_before_network_or_cutover(tmp_path):
+    result = subprocess.run(
+        ["bash", str(DEPLOY), "--activate", "latest"],
+        env={**os.environ, "CRS_ARTIFACT_BUNDLE_DIR": str(tmp_path)},
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "provide the tested image ID" in result.stderr

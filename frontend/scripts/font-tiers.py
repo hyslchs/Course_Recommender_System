@@ -24,8 +24,8 @@ Run from the repository root:  python3 frontend/scripts/font-tiers.py
 
 from __future__ import annotations
 
+import argparse
 import json
-import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -80,12 +80,7 @@ def walk(node, sink: set[str]) -> None:
             walk(value, sink)
 
 
-def main() -> int:
-    catalog_path = REPO / "data" / "artifacts" / "1151" / "catalog.json"
-    if not catalog_path.exists():
-        print(f"missing {catalog_path} — run this from a checkout with data/", file=sys.stderr)
-        return 1
-
+def catalog_characters(catalog_path: Path) -> dict[str, str]:
     chrome: set[str] = set()
     prose: set[str] = set()
 
@@ -97,6 +92,24 @@ def main() -> int:
         sections = course.get("sections") or {}
         for section in PROSE_SECTIONS:
             walk(sections.get(section), prose)
+
+    return {key: "".join(sorted(c for c in chars if ord(c) >= 0x20))
+            for key, chars in (("chrome", chrome), ("prose", prose))}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", type=Path, help="Refresh the character inventory from a local catalog.json")
+    args = parser.parse_args()
+    inventory = OUT / "catalog-characters.json"
+    OUT.mkdir(exist_ok=True)
+    if args.catalog:
+        chars = catalog_characters(args.catalog)
+        inventory.write_text(json.dumps(chars, ensure_ascii=False, indent=2) + "\n", "utf-8")
+    chars = json.loads(inventory.read_text("utf-8"))
+    if not chars["chrome"] or not chars["prose"]:
+        raise ValueError("empty catalogue character inventory")
+    chrome, prose = set(chars["chrome"]), set(chars["prose"])
 
     # Department tables and the match review are chrome: they back the picker.
     for name in ("departments_115.json", "ambiguous_departments_115.json",
@@ -114,7 +127,6 @@ def main() -> int:
     tier1 = {ord(c) for c in chrome if ord(c) >= 0x20}
     tier2 = {ord(c) for c in (prose | big5_level1()) if ord(c) >= 0x20} - tier1
 
-    OUT.mkdir(exist_ok=True)
     for name, tier in (("tier1.txt", tier1), ("tier2.txt", tier2)):
         body = "".join(f"{cp:04X}\n" for cp in sorted(tier))
         (OUT / name).write_text(body, "utf-8")

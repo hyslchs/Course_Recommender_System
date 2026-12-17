@@ -3,7 +3,9 @@ set -Eeuo pipefail
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly PROJECT_NAME="${COMPOSE_PROJECT_NAME:-crs-production}"
-readonly BUNDLE_DIR="${CRS_ARTIFACT_BUNDLE_DIR:-/home/hyslchs/crs-artifact-bundles/1151-embeddinggemma-768-r57c266a-c9935a9392ab}"
+readonly BUNDLE_DIR="${CRS_ARTIFACT_BUNDLE_DIR:?Set CRS_ARTIFACT_BUNDLE_DIR to the verified semester bundle}"
+readonly MODE="${1:---build-only}"
+readonly TESTED_IMAGE="${2:-}"
 readonly LIVE_URL="${CRS_LIVE_URL:-http://127.0.0.1:8080/health/live}"
 readonly READY_URL="${CRS_READY_URL:-http://127.0.0.1:8080/health/ready}"
 readonly PUBLIC_READY_URL="${CRS_PUBLIC_READY_URL:-https://crs.sixhuang.com/health/ready}"
@@ -67,6 +69,12 @@ require_command python3
 
 trap rollback_on_error EXIT
 
+case "$MODE" in
+  --build-only) ;;
+  --activate) [[ "$TESTED_IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]] || die 'provide the tested image ID' ;;
+  *) die 'usage: deploy.sh [--build-only | --activate sha256:...]' ;;
+esac
+
 [ -f .env ] || die '.env is missing'
 [ "$(stat -c '%a' -L .env)" = 600 ] || die '.env must have mode 600'
 [ -f compose.yaml ] || die 'compose.yaml is missing'
@@ -87,6 +95,7 @@ fi
 
 printf 'deploy: pulling main with fast-forward only\n'
 git pull --ff-only origin main
+[ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ] || die 'checkout is not at origin/main'
 
 if [ -n "$(git status --porcelain=v1)" ]; then
   die 'git pull produced a dirty worktree; refusing to deploy'
@@ -94,7 +103,8 @@ fi
 
 deployment_project_name="${PROJECT_NAME}-$(git rev-parse --short=12 HEAD)"
 printf 'deploy: verifying immutable artifact bundle\n'
-python3 scripts/verify_artifact_bundle.py --bundle "$BUNDLE_DIR"
+PYTHONPATH="$SCRIPT_DIR/src" python3 -B scripts/verify_artifact_bundle.py --bundle "$BUNDLE_DIR"
+[ -d "$BUNDLE_DIR/model-cache" ] || die 'model-cache is missing'
 
 bundle_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["bundle_id"])' "$BUNDLE_DIR/bundle-lock.json")"
 client_build_sha="$(git rev-parse HEAD)"
@@ -102,25 +112,34 @@ image_tag="crs-course-recommender:${bundle_id}-g$(git rev-parse --short=12 HEAD)
 export CRS_IMAGE_TAG="$image_tag"
 export CLIENT_BUILD_SHA="$client_build_sha"
 
-printf 'deploy: building image with verified named context\n'
-CRS_ARTIFACT_BUNDLE_DIR="$BUNDLE_DIR" \
-  docker compose --project-name "$deployment_project_name" \
-    -f compose.yaml -f compose.build.yaml build
+if [ "$MODE" = --build-only ]; then
+  printf 'deploy: building image with verified named context\n'
+  CRS_ARTIFACT_BUNDLE_DIR="$BUNDLE_DIR" \
+    docker compose --project-name "$deployment_project_name" \
+      -f compose.yaml -f compose.build.yaml build
+  docker image inspect --format 'deploy: built {{.Id}}' "$image_tag"
+  exit 0
+fi
+
+[ "$(docker image inspect --format '{{.Id}}' "$image_tag")" = "$TESTED_IMAGE" ] || die 'tested image does not match this revision and bundle'
+docker compose --project-name "$deployment_project_name" -f compose.yaml config --quiet
 
 printf 'deploy: preserving previous application container before cutover\n'
-cutover_started=1
-mapfile -t running_app_containers < <(
-  docker ps -q --filter "label=com.docker.compose.service=crs-app" || true
-)
+running_ids="$(docker ps -q --filter "label=com.docker.compose.service=crs-app")"
+mapfile -t running_app_containers < <(printf '%s' "$running_ids")
 if [ "${#running_app_containers[@]}" -gt 1 ]; then
   die 'multiple running crs-app containers found; refusing to guess the production target'
 fi
 if [ "${#running_app_containers[@]}" -eq 1 ]; then
   previous_container_id="${running_app_containers[0]}"
+  previous_project="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$previous_container_id")"
+  [ "$previous_project" != "$deployment_project_name" ] || die 'release already running'
   previous_container_was_running=1
+  cutover_started=1
   docker stop "$previous_container_id"
 fi
 
+cutover_started=1
 printf 'deploy: starting immutable image\n'
 docker compose --project-name "$deployment_project_name" \
   -f compose.yaml up -d --no-build
@@ -144,9 +163,24 @@ done
 
 verify_container_on_fixed_network "$container_id" || \
   die 'new application container is not attached to the fixed production network'
+[ "$(docker inspect --format '{{.Image}}' "$container_id")" = "$TESTED_IMAGE" ] || die 'running image mismatch'
+
+verify_release() {
+  curl --fail --silent --show-error --max-time 15 "$1" | python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    expected = json.load(source)
+actual = json.load(sys.stdin)
+for key in ("academic_year", "semester", "course_count"):
+    if key not in expected or actual.get(key) != expected[key]:
+        sys.exit(f"release mismatch: {key}")
+if actual.get("status") != "ready" or actual.get("weekly_scores_enabled") is not True:
+    sys.exit("weekly recommendations are not ready")
+' "$BUNDLE_DIR/vector/artifact-manifest.json"
+}
 
 curl --fail --silent --show-error --max-time 5 "$LIVE_URL" >/dev/null
-curl --fail --silent --show-error --max-time 5 "$READY_URL" >/dev/null
+verify_release "$READY_URL"
 
 [ -n "$container_id" ] || die 'Compose did not report the application container'
 health=$(docker inspect --format '{{.State.Health.Status}}' "$container_id")
@@ -154,7 +188,7 @@ health=$(docker inspect --format '{{.State.Health.Status}}' "$container_id")
 
 if [ "${CRS_SKIP_PUBLIC_HEALTH:-0}" != 1 ]; then
   printf 'deploy: checking public readiness endpoint\n'
-  curl --fail --silent --show-error --max-time 15 "$PUBLIC_READY_URL" >/dev/null \
+  verify_release "$PUBLIC_READY_URL" \
     || die "public readiness failed: $PUBLIC_READY_URL"
 fi
 
