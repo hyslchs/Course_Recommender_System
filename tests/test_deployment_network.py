@@ -219,13 +219,3 @@ def test_deploy_rejects_untested_image_before_network_or_cutover(tmp_path):
     )
     assert result.returncode != 0
     assert "provide the tested image ID" in result.stderr
-
-
-def test_deploy_rejects_untested_image_before_network_or_cutover(tmp_path):
-    result = subprocess.run(
-        ["bash", str(DEPLOY), "--activate", "latest"],
-        env={**os.environ, "CRS_ARTIFACT_BUNDLE_DIR": str(tmp_path)},
-        capture_output=True, text=True,
-    )
-    assert result.returncode != 0
-    assert "provide the tested image ID" in result.stderr
