@@ -408,8 +408,8 @@ export async function embedQueries(texts: string[]): Promise<{ vectors: Float32A
   return { vectors: result.vectors.map((vector) => new Float32Array(vector)), modelVersion: result.model_version, dimension: result.dimension };
 }
 
-export async function getFeatures(): Promise<{ compound_query_enabled: boolean; query_analysis_version: string; analytics_enabled?: boolean; analytics_instrumentation_v3?: boolean; ai_assistant_enabled?: boolean; ai_model?: string; ai_max_question_chars?: number }> {
-  const features = await getJson<{ compound_query_enabled: boolean; query_analysis_version: string; analytics_enabled?: boolean; analytics_instrumentation_v3?: boolean; ai_assistant_enabled?: boolean; ai_model?: string; ai_max_question_chars?: number }>("features", "/api/v1/features");
+export async function getFeatures() {
+  const features = await getJson<{ search_plan_enabled?: boolean; compound_query_enabled: boolean; query_analysis_version: string; analytics_enabled?: boolean; analytics_instrumentation_v3?: boolean; ai_assistant_enabled?: boolean; ai_model?: string; ai_max_question_chars?: number }>("features", "/api/v1/features");
   setAnalyticsInstrumentationV3(features.analytics_instrumentation_v3 === true);
   setAnalyticsProvenance({ client_query_analysis_version: features.query_analysis_version });
   return features;

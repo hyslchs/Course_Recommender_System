@@ -5,7 +5,7 @@ import { isCurrent } from "@/domain/semester";
 import { Button, Card, Label, Tag, TagGroup, TextArea } from "@heroui/react";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { ArrowRight, CaretDown, SlidersHorizontal } from "@phosphor-icons/react";
-import { useFacets, useRecommendationSources, useWeeklyPassages, type FacetMap } from "@/data/queries";
+import { useFacets, useFeatures, useRecommendationSources, useWeeklyPassages, type FacetMap } from "@/data/queries";
 import type { WeeklyMatches, WeeklyPassage } from "@/domain/weeklyScores";
 import { preloadRecommendationAssets } from "@/data/api";
 import { putRecord } from "@/data/db";
@@ -196,7 +196,8 @@ export function RecommendPage() {
   const [candidateCount, setCandidateCount] = useState(0);
   // A mutation, so only the newest run drives `loading`/`error` and a superseded
   // response can no longer overwrite fresher results.
-  const sources = useRecommendationSources();
+  const parseConditions = useFeatures().data?.search_plan_enabled === true;
+  const sources = useRecommendationSources(parseConditions);
   const loading = sources.isPending;
   const errorMessage = sources.error?.message ?? "";
   const searchText = manualOnly ? "" : interest.trim();
@@ -564,7 +565,9 @@ export function RecommendPage() {
       <Card className="recommend-query" variant="default">
         <Card.Content className="recommend-query-body">
           <h1><label htmlFor="subject-query">這學期想上什麼課？</label></h1>
-          <p id="recommend-subject-help">寫下想學什麼，也可以只寫條件，例如「不要星期五的課」。</p>
+          <p id="recommend-subject-help">{parseConditions
+            ? "寫下想學什麼，也可以只寫條件，例如「不要星期五的課」。"
+            : "輸入想學的主題。時間、學分等條件請用「手動篩選」設定。"}</p>
           <div className="recommend-composer">
             <TextArea
               ref={queryInput}
@@ -573,7 +576,7 @@ export function RecommendPage() {
               fullWidth
               id="subject-query"
               maxLength={500}
-              placeholder="例如，想用 Python 分析資料，不要早八"
+              placeholder={parseConditions ? "例如，想用 Python 分析資料，不要早八" : "例如，用 Python 分析資料"}
               rows={2}
               value={interest}
               onChange={(event) => { setInterest(event.target.value); setManualOnly(false); setValidationError(""); }}
@@ -607,7 +610,7 @@ export function RecommendPage() {
           {!lastEmbedding && !interest.trim() && (
             <div role="group" aria-label="找課範例" className="topic-examples">
               <span>試試看</span>
-              {topicExamples.map(example => (
+              {(parseConditions ? topicExamples : [topicExamples[0], "資料視覺化"]).map(example => (
                 <Button className="topic-example min-h-11" key={example} size="sm" variant="secondary" onPress={() => {
                   track("feature_clicked", { feature: "use_topic_example" });
                   setInterest(example);
@@ -619,7 +622,7 @@ export function RecommendPage() {
               ))}
             </div>
           )}
-          <p id="recommend-privacy">搜尋文字會送交 AI 判讀。系級、修課紀錄、收藏和課表只留在這台裝置。</p>
+          <p id="recommend-privacy">{parseConditions ? "搜尋文字會送交 AI 判讀。" : "搜尋文字只送到本站比對課程。"}系級、修課紀錄、收藏和課表只留在這台裝置。</p>
           {error && !subjectInvalid && (
             <div className="recommend-query-error" role="alert">
               <strong>推薦失敗</strong>　<span>{error}</span>

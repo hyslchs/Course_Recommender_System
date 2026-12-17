@@ -195,7 +195,7 @@ export interface RecommendationSources {
  * Filter-only requests never call the embedding service. Mutations keep raw
  * student text out of persistent query caches.
  */
-export function useRecommendationSources() {
+export function useRecommendationSources(parseConditions: boolean) {
   return useMutation({
     mutationFn: async ({ text, filters, touched, profile }: { text: string; filters: RecommendFilters; touched: Set<string>; profile?: Profile }): Promise<RecommendationSources> => {
       const assetStarted = performance.now();
@@ -205,8 +205,8 @@ export function useRecommendationSources() {
       const assetPromise = preloadRecommendationAssets("search");
       const [{ assets, waitMs: assetWaitMs }, plan] = await Promise.all([
         assetPromise.then((assets) => ({ assets, waitMs: performance.now() - assetStarted })),
-        text ? parseSearchPlan(text) : {
-          version: "manual", semanticQuery: "", filters: [], unsupported: [],
+        text && parseConditions ? parseSearchPlan(text) : {
+          version: text ? "topic-only" : "manual", semanticQuery: text, filters: [], unsupported: [],
           options: {
             weekdays: [], sections: [], creditFilters: [], teachingLanguages: [], materialLanguages: [],
             requiredElectiveFilters: [], divisions: [], courseTagFilters: [], assessmentStyle: [],

@@ -9,6 +9,7 @@ import { SchedulePlanContext } from "@/hooks/useSchedulePlans";
 import type { Profile, SchedulePlan } from "@/domain/types";
 
 const apiMocks = vi.hoisted(() => ({
+  getFeatures: vi.fn(),
   parseSearchPlan: vi.fn(),
   embedQuery: vi.fn(),
   getCatalog: vi.fn(),
@@ -32,6 +33,7 @@ const scope = () => document.querySelector(".recommend-scope");
 describe("recommend page filters", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.getFeatures.mockResolvedValue({ search_plan_enabled: true });
     apiMocks.parseSearchPlan.mockImplementation(async (text: string) => ({ semanticQuery: text, filters: [], unsupported: [], options: {}, version: "test" }));
     apiMocks.getFacets.mockResolvedValue({ credits: [{ value: "2", label: "2" }, { value: "3", label: "3" }] });
     apiMocks.preloadRecommendationAssets.mockResolvedValue({
@@ -69,7 +71,7 @@ describe("recommend page filters", () => {
   it("offers two editable examples and hides them while writing", async () => {
     const user = userEvent.setup();
     const input = screen.getByRole("textbox", { name: "這學期想上什麼課？" });
-    expect(input).toHaveAttribute("placeholder", expect.stringContaining("不要早八"));
+    await waitFor(() => expect(input).toHaveAttribute("placeholder", expect.stringContaining("不要早八")));
     const examples = within(screen.getByRole("group", { name: "找課範例" }));
     expect(examples.getAllByRole("button")).toHaveLength(2);
     await user.click(examples.getByRole("button", { name: /只找 2 學分/ }));

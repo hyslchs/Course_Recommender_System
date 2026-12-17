@@ -9,6 +9,7 @@ import { SchedulePlanContext } from "@/hooks/useSchedulePlans";
 import type { Profile, SchedulePlan } from "@/domain/types";
 
 const apiMocks = vi.hoisted(() => ({
+  getFeatures: vi.fn(),
   parseSearchPlan: vi.fn(),
   embedQuery: vi.fn(),
   embedQueryDetailed: vi.fn(),
@@ -84,6 +85,7 @@ describe("recommend page analytics", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.getFeatures.mockResolvedValue({ search_plan_enabled: true });
     apiMocks.parseSearchPlan.mockImplementation(async (text: string) => ({ semanticQuery: text, filters: [], unsupported: [], options: {}, version: "test" }));
     apiMocks.getFacets.mockResolvedValue({});
     apiMocks.getCatalog.mockResolvedValue([]);
@@ -106,6 +108,16 @@ describe("recommend page analytics", () => {
     mountPage();
   });
   afterEach(() => cleanup());
+
+  it("matches the original topic without calling the disabled parser", async () => {
+    client.setQueryData(["features"], { search_plan_enabled: false });
+    rankMock.mockReturnValue(fakeRecommendations(1));
+    await screen.findByText(/時間、學分等條件請用/);
+    await runSearch(userEvent.setup(), "Python");
+    await screen.findByText("C0");
+    expect(apiMocks.parseSearchPlan).not.toHaveBeenCalled();
+    expect(apiMocks.embedQueryDetailed).toHaveBeenCalledWith("Python");
+  });
 
   it("keeps manual scope changes across queries without remembering AI-only conditions", async () => {
     const user = userEvent.setup();
