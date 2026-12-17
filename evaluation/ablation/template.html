@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>向量搜尋值得留嗎？｜1151 課程搜尋消融實驗</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#172b41;font:16px/1.65 system-ui,"Microsoft JhengHei",sans-serif}main{max-width:1120px;margin:auto;padding:32px 22px 64px}
+header{border-top:5px solid #0c7464;padding-top:22px}h1{font-size:clamp(28px,4.5vw,44px);letter-spacing:-.03em;margin:6px 0 4px}h2{font-size:22px;margin:28px 0 12px}p{margin:8px 0 15px}small,.muted{color:#4e6074;font-size:14px}
+strong,header small{color:#006552}header small{font-weight:700;letter-spacing:.06em}
+article,.box,details.guide{border-radius:14px;background:white;border:1px solid #dce3eb;margin:10px 0;padding:16px}
+article{padding:0;overflow:hidden}.pad{padding:0 16px 14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid .box{margin:0}
+.metric{font-size:25px;display:block;font-variant-numeric:tabular-nums}
+.bar{display:flex;align-items:center;gap:10px;font-variant-numeric:tabular-nums}
+.bar i{flex:1;height:10px;border-radius:6px;background:#e8edf2;overflow:hidden}.bar b{display:block;background:#597ca2;height:100%;border-radius:6px}
+tr.best{background:#e6f6f0}tr.best b{background:#0b7964}
+table{width:100%;border-collapse:collapse;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:10px;border-bottom:1px solid #e3e9f0}th:first-child,td:first-child{text-align:left}th{font-weight:600;color:#50647b}
+.scroll{overflow:auto}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center}
+button,input{font:inherit;color:inherit;background:white;border:1px solid #c6d3df;border-radius:9px;padding:7px 12px;max-width:100%}button,summary{cursor:pointer}
+button[aria-pressed=true]{background:#153e56;color:white;border-color:#153e56}input{flex:1;min-width:180px}
+article>summary,article>details>summary{padding:15px;font-weight:600}summary::marker{color:#52728a}
+.id{font-family:monospace;color:#156859;margin-right:12px}article small{display:block;margin:4px 0 0 18px;font-weight:400}
+.arms{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.arm{border:1px solid #dee6ec;border-radius:10px;padding:10px;background:#f8fafc;min-width:0}
+.arm h3{font-size:15px;margin:0 0 4px}.arm details{font-size:14px;border-top:1px solid #dae3eb;padding:7px 0;overflow-wrap:anywhere}.arm details p{margin:5px 0;font-size:13px}
+.tag{font-size:12px;display:inline-block;border-radius:5px;padding:0 5px;background:#e4e9ee;color:#455667;margin-right:3px}.s2{background:#d1f2e5;color:#075c47}.s1{background:#ffedc5;color:#774d0a}
+.warn{color:#934310;font-size:13px}a{color:#146692}
+@media(max-width:840px){.arms{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:19px 12px}.grid{grid-template-columns:1fr}.box{padding:10px}}
+@media(max-width:510px){.arms{grid-template-columns:1fr}button{font-size:14px}}
+</style>
+<main><header>
+<small>輔大課程搜尋　／　1151 學期　／　2026.12.14</small>
+<h1>向量搜尋值得留嗎？</h1>
+<p>固定第一階段的語句判讀與篩選條件，比較五種方法。100 題中有 73 題能評估主題排名。展開題目與課名，就能核對課綱。</p>
+</header>
+<div class="box scroll"><table><thead><tr><th>方法</th><th>第一名直接符合</th><th>前五至少一門</th><th style="min-width:200px">前五直接符合比例</th><th>耗時中位數</th></tr></thead><tbody id="methods"></tbody></table>
+<p class="muted">每題固定五個位置，共 365 個。未填滿的位置算未命中。耗時為本機分段加總，含必要的向量轉換及重排，不含共同的語句判讀與頁面載入。</p></div>
+<div class="grid" id="stats"></div>
+<details class="guide"><summary>比較方式、費用及限制</summary>
+<p>使用同一批 4,565 門課。A 原樣重跑現行混合搜尋，核對前 20 筆課號。B、C 各自以關鍵字、向量排序，依課名、教師與學系等資訊合併相近班別。兩組都省略現行的排名融合與多樣性調整。D、E 各拿 B、C 前 30 門，打散後給 GPT-6 Luna 讀學習主題、課名、目標和週進度摘錄，再重排前五。重排只看到判讀後的主題，未提供原句、參考答案或原名次。</p>
+<p>同題同課號只評一次。由 AI 助手在隱藏組別的清單中，依原句、參考主題、課名與課綱線索評分，並抽查週進度。2 分代表有依據直接教授，1 分代表部分相關或先備技能，0 分代表缺乏支持或明顯不符。課綱若只寫觀看轉播，不視為學習製播。未評估時段、學分或個人選課資格；課程內容符合仍可能不適合選修。</p>
+<p>這是一次模擬測試，評分者先前看過部分案例，未經獨立師生確認。前五沒找到直接符合不代表全校沒開課。欄位「模型建議不推薦」只用來觀察模型判斷，仍保留五個名次公平比較。</p>
+<p id="fee"></p><p id="pairs"></p>
+<p><a href="https://developers.openai.com/api/docs/models/gpt-6-luna">模型官方單價</a>　·　<a href="results.csv">逐題 CSV</a>　·　<a href="results.json">完整資料 JSON</a></p>
+</details>
+<h2>逐題檢查</h2>
+<div><span class="tag s2">2 直接符合</span> <span class="tag s1">1 部分相關</span> <span class="tag">0 缺乏依據</span></div>
+<nav id="nav"></nav><output id="count"></output><section id="list"></section></main>
+<script type="application/json" id="bank">DATA_HERE</script>
+<script>
+const {info,rows}=JSON.parse(document.querySelector('#bank').textContent);
+const {names,scores,comparisons,short}=info;
+const el=(tag,s='')=>{const a=document.createElement(tag);a.textContent=s;return a};
+const by=id=>document.getElementById(id);
+for(const [k,title] of Object.entries(names)){
+ const r=scores[k],tr=el('tr'),pct=(r.direct*100/(info.total*5)).toFixed(1);
+ if(k==='E')tr.className='best';
+ const c=el('td'),d=el('div'),bar=el('i'),fill=el('b');fill.style.width=pct+'%';bar.append(fill);
+ d.className='bar';d.append(bar,el('span',r.direct+' · '+pct+'%'));c.append(d);
+ tr.append(el('td',k+'　'+title),el('td',r.first+' / 73'),el('td',r.hit+' / 73'),c,el('td',r.median+' ms'));by('methods').append(tr)
+}
+function stat(title,num,why){const d=el('div');d.className='box';const b=el('strong',num);b.className='metric';d.append(el('b',title),b,el('div',why));by('stats').append(d)}
+const diff=comparisons.EA;
+stat('向量＋LLM 對上現行混合搜尋',diff.win+' 題勝 · '+diff.tie+' 平 · '+diff.loss+' 負','按每題前五名中直接符合的門數比較。難題可能兩邊都沒有合適課程。');
+stat('另用既有 32 題比對前 30 名',short.C.refFound+' 筆向量 · '+short.B.refFound+' 筆關鍵字','原有 '+info.available+' 筆有效參考課號，另有 '+info.missing+' 筆已不在目錄。這份清單沒有列出所有可能適合的課。');
+by('fee').textContent='額外重排共 146 次，D 估計 US$'+scores.D.usd+'，E 估計 US$'+scores.E.usd+'。只按輸入與輸出估算，未計快取寫入、共同判讀及本機硬體。模型有 '+scores.D.noMatch+' 次（D）與 '+scores.E.noMatch+' 次（E）判斷沒有直接符合。';
+by('pairs').textContent=['EA','EC','ED'].map(pair=>{const s=comparisons[pair];return pair[0]+' 相對 '+pair[1]+' 前五直接符合率差 '+s.pp+' 個百分點，95% 區間 '+s.interval.join(' 至 ')}).join('。')+'。這是依題目成對重抽一萬次的描述性估計，未計評分誤差。';
+function card(r){
+ const art=el('article'),box=el('details'),sum=el('summary'),id=el('span',r.id);
+ id.className='id';sum.append(id,document.createTextNode(r.query));
+ sum.append(el('small',r.skip||'直接符合門數　'+Object.entries(r.arms).map(([k,v])=>k+' '+v.direct).join('　')));
+ const pad=el('div');pad.className='pad';pad.append(el('p','參考主題　'+(r.topic||'無')+'　／　實際輸入　'+(r.input||'未送向量')+'　／　候選　'+(r.count??'未搜尋')),el('p','標籤　'+(r.tags||'無')));
+ if(!r.skip){
+  const arms=el('div');arms.className='arms';
+  for(const [k,v] of Object.entries(r.arms)){
+   const sec=el('div');sec.className='arm';sec.append(el('h3',k+' '+names[k]),el('div',v.direct+' / 5　'+Math.round(v.ms)+' ms'));
+   if(v.llm?.no_match){let w=el('div','模型建議不推薦');w.className='warn';sec.append(w)}
+   for(const cid of v.ids){
+    const c=r.cards[cid],dt=el('details'),s=el('summary'),b=el('span',c.grade);
+    b.className='tag s'+c.grade;s.append(b,document.createTextNode(c.name));
+    dt.append(s,el('p','課號 '+cid),el('p','課綱片段　'+c.sample),el('p',c.excerpt[0]),el('p',c.excerpt[1]));sec.append(dt)
+   }
+   arms.append(sec)
+  }
+  pad.append(arms);
+ }
+ box.append(sum,pad);art.append(box);return art
+}
+const tabs={'可評估':r=>!r.skip,'E 勝 A':r=>r.arms?.E.direct>r.arms?.A.direct,'E 輸 A':r=>r.arms?.E.direct<r.arms?.A.direct,'D 勝 E':r=>r.arms?.D.direct>r.arms?.E.direct,'E 勝 D':r=>r.arms?.E.direct>r.arms?.D.direct,'五組都未命中':r=>!r.skip&&!Object.values(r.arms).some(v=>v.hit),'未評估':r=>r.skip,'全部':r=>true};
+let tab='可評估';
+const search=el('input');search.type='search';search.placeholder='查題號、原句或課名';search.setAttribute('aria-label',search.placeholder);
+function render(){
+ const q=search.value.trim().toLowerCase(),view=rows.filter(r=>tabs[tab](r)&&[r.id,r.query,r.input,...Object.values(r.cards||{}).map(c=>c.name)].join(' ').toLowerCase().includes(q));
+ by('count').textContent='顯示 '+view.length+' 題';by('list').replaceChildren(...view.map(card));
+ for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.key===tab);
+}
+for(const [name,fn] of Object.entries(tabs)){const b=el('button',name+' '+rows.filter(fn).length);b.dataset.key=name;b.onclick=()=>{tab=name;render()};by('nav').append(b)}
+search.oninput=render;by('nav').append(search);render()
+</script></html>

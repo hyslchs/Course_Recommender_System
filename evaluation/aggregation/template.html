@@ -1,0 +1,111 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>整門課和每週內容，怎麼分配比重？｜課程向量實驗</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182e3d;background:#f4f6f7;font:16px/1.6 system-ui,"Microsoft JhengHei",sans-serif}main{max-width:1140px;margin:auto;padding:36px 22px 60px}header{border-top:5px solid #00786b;padding-top:16px}
+h1{font-size:clamp(26px,4vw,42px);margin:10px 0;line-height:1.26;letter-spacing:-.025em}small,.sub{font-size:14px;color:#506174}header small,strong,.num{color:#00675d;font-weight:700}
+h2{font-size:22px;margin:30px 0 10px}h3{font-size:17px;margin:0 0 8px}p{margin:8px 0 14px}
+.box,article{border:1px solid #d7e0e4;border-radius:14px;background:#fff;margin:10px 0;padding:16px}
+.scroll{overflow:auto}table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid #e2e7eb;padding:9px;text-align:right}th{color:#536679;font-size:14px}
+th:first-child,td:first-child{text-align:left}tr.live{background:#f0f3f6}tr.highlight{background:#e1f4ef}
+.bar{display:flex;gap:7px;min-width:150px;align-items:center}.bar i{flex:1;background:#d6e3ec;border-radius:5px;overflow:hidden}.bar b{display:block;height:8px;background:#346f94}.highlight b{background:#008271}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:#425d71;flex:1;min-width:170px}
+input,select,button{border:1px solid #bdcfd6;font:inherit;color:#17364b;padding:7px 10px;border-radius:8px;background:white;max-width:100%}
+button,summary,select{cursor:pointer}button[aria-pressed=true]{background:#17465e;color:white;border-color:#17465e}nav,.flex{display:flex;flex-wrap:wrap;gap:9px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.compare{background:#e8f2fa;padding:13px;border-radius:10px;margin:14px 0}
+article{padding:0}summary::marker{color:#39738a}article>details>summary{padding:14px;font-weight:600}
+article small{display:block;margin:4px 0 0 18px;font-weight:400}.pad{padding:0 14px 14px}.col{background:#f4f6f8;padding:12px;border-radius:10px;overflow-wrap:anywhere}.col+.col{background:#eef8f4}
+.col details{border-top:1px solid #d8e3e7;padding:8px 0}.col p{font-size:14px;margin:5px 0}
+.tag{display:inline-block;font-size:13px;color:#536474;background:#e2e7eb;padding:0 6px;border-radius:6px;margin:0 6px 0 2px}
+.t2{color:#00604c;background:#cbf0e2}.t1{color:#76510a;background:#faebc7}
+a{color:#126a90}.num{font-family:monospace;font-size:15px;margin-right:12px}
+@media(max-width:660px){main{padding:18px 10px}.box{padding:10px}.grid{grid-template-columns:1fr}button{font-size:14px}}
+.match{background:#fff8dd;padding:8px;border-left:3px solid #d0a548}</style>
+<main><header><small>輔大課程搜尋　／　1151 學期　／　2026.12.15</small>
+<h1>整門課和每週內容，怎麼分配比重？</h1>
+<p>固定「課名＋逐週」向量、查詢、標籤與篩選，只改整體比重和取幾個不同區塊。共用 4,565 門課，沿用 100 個情境中的 73 題，另以 32 題核對參考課號。</p></header>
+<div class="box"><div class="scroll"><table>
+<thead><tr><th>組別與計分方法</th><th>整體／細節</th><th>首名符合</th><th>前五有命中</th><th>前五直接符合</th><th>另測 32 題<br>前 30 找回課號</th></tr></thead>
+<tbody id="table"></tbody></table></div>
+<p class="sub">A 沿用正式向量。「前兩塊」與「前三塊」按相似度挑選，再取平均。首名和前五有命中以 73 題為分母，前五直接符合以 365 個位置為分母。藍綠色底標出表內前五直接符合數最高的組別。</p></div>
+<details class="box"><summary>如何計分、資料核對與限制</summary>
+<p id="audit"></p>
+<p>B 至 H 共用第一階段 C 組的 66,914 個區塊。相同文字只計一次，括號內標出各區塊的相似度。若區塊不足就以實際數量取平均，完全無進度才用整體分數。只有 A 不使用細節。模型命中某一段，仍可能與學生需要的內容不符。</p>
+<p id="review"></p>
+<p>2 分代表直接教授所求主題，1 分代表部分相關或先備能力，0 分代表缺乏依據或不符合。首名與前五命中只採計 2 分。評分看主題，不再把星期與考試等篩選問題計入。原先 12 題僅篩選、10 題未啟動、3 題無參考主題及 2 題無候選，另外列出。</p>
+<p>另測 32 題依專案原有清單，排除目前課程目錄沒有的 4 筆，僅計精確課號。清單可能不完整。所有差異區間以同題成對重抽 10,000 次估計，無法反映評分者的誤差。</p>
+<p><a href="results.csv">逐組 CSV</a>　·　<a href="results.json">完整 JSON</a>　·　<a href="README.md">實驗說明</a></p></details>
+<p class="sub"><a href="README.md">結果解讀</a>　·　<a href="observations.csv">研究用逐題數據</a>　·　<a href="../research_log.md">歷次實驗紀錄</a></p>
+<h2>兩組逐題比較</h2>
+<div class="flex"><label>基準組<select id="left"></select></label><label>比較組<select id="right"></select></label><label>題號、原句或課名<input type="search" id="search" placeholder="例如 Q054 或人工智慧"></label></div>
+<div class="compare" id="diff"></div>
+<details class="box"><summary>另測 32 題　哪些參考課號進入前 30 名？</summary>
+<p class="sub">隨上方選單切換組別。新增、遺漏只計入題庫中仍有開課的參考課號。</p>
+<div class="scroll"><table><thead><tr><th>查詢</th><th>找回筆數</th><th>新增</th><th>遺漏</th></tr></thead><tbody id="refs"></tbody></table></div></details>
+<nav id="tabs"></nav>
+<div class="sub"><span class="tag t2">2 直接符合</span><span class="tag t1">1 部分相關</span><span class="tag">0 缺乏依據</span> 展開課名可看命中週次、片段與相似度。　<output id="count"></output></div>
+<section id="list"></section></main>
+<script id="data" type="application/json">DATA_HERE</script>
+<script>
+const {info,rows,refs}=JSON.parse(document.getElementById('data').textContent);
+const {stats,pairs,audit}=info;
+const names={A:'A 正式整體',B:'B 只取最高一塊',C:'C 對半・最高一塊',D:'D 整體七成・最高一塊',E:'E 整體八成・最高一塊',F:'F 對半・前兩塊',G:'G 對半・前三塊',H:'H 整體七成・前兩塊'};
+const $=s=>document.getElementById(s),el=(name,t='',cl='')=>{const a=document.createElement(name);a.textContent=t;a.className=cl;return a};
+const best=Math.max(...Object.keys(names).map(k=>stats[k].direct));
+for(const [k,name] of Object.entries(names)){
+ const s=stats[k],n=s.direct,pct=(100*n/365).toFixed(1),tr=el('tr','',n===best?'highlight':'');
+ const cell=el('td'),box=el('div','','bar'),track=el('i'),fill=el('b');
+ fill.style.width=pct+'%';track.append(fill);box.append(track,el('span',n+' · '+pct+'%'));cell.append(box);
+ tr.append(el('td',name),el('td',audit.config[k][0]+'% ／ '+(100-audit.config[k][0])+'%'),el('td',s.first+' / 73'),el('td',s.hit+' / 73'),cell,el('td',s.found30+' / '+info.available));
+ $('table').append(tr);
+ for(const key of ['left','right'])$(key).add(new Option(name,k))
+}
+$('left').value='A';$('right').value='C';
+$('audit').textContent='核對 4,565 門課名與每週進度後進行測試。A 與 C 的前 30 名與先前實驗逐題一致。每組有一門課沒有進度，沿用整體分數。';
+$('review').textContent='各組前五合併後共 '+info.reviewed+' 筆題目與課程配對。其中 '+(info.reviewed-info.extra)+' 筆沿用前次評分，另有 '+info.extra+' 筆由 AI 助手隱藏組別、依原句與課綱線索判讀。尚未經師生複評。';
+function col(r,k){
+ const sec=el('div','','col');
+ sec.append(el('h3',names[k]+'　'+r.scores[k].direct+' / 5'));
+ for(const [i,id] of r.top[k].entries()){
+   const c=r.cards[id],d=el('details'),head=el('summary');
+   head.append(el('span',(i+1)+'. '),el('span',c.grade,'tag t'+c.grade),document.createTextNode(c.name));
+   d.append(head,el('p','課號 '+id+'　'+(c.prior?'前次評分':'本次新增評分'),'sub'),el('p','課綱摘錄　'+c.sample),el('p','目標　'+(c.excerpt[0]||'無')),el('p','週進度　'+(c.excerpt[1]||'無')));
+   const m=r.details[k][id];
+   if(c.note) d.prepend(el('p','本次評分依據　'+c.note));
+   for(const part of m.parts.slice().reverse())d.prepend(el('p','第 '+part.weeks.join('、')+' 週（'+part.similarity.toFixed(4)+'）　'+part.text,'match'));
+   d.prepend(el('p','最終 '+m.score.toFixed(4)+'　整體 '+m.globalScore.toFixed(4)+(m.parts.length?'　細節 '+m.local.toFixed(4):''),'sub'));
+   d.prepend(head);
+   sec.append(d)
+ }
+ return sec
+}
+let tab='已評估';
+function render(){
+ const a=$('left').value,b=$('right').value,p=pairs[b][a];
+ $('refs').replaceChildren(...refs.map(r=>{
+    const row=el('tr'),found=k=>r.good.filter(id=>r.top[k].includes(id));
+    const x=found(a),y=found(b),diff=(x,y)=>x.filter(id=>!y.includes(id)).join('、')||'—';
+    row.append(el('td',r.query),el('td',x.length+' → '+y.length+' / '+r.good.length),el('td',diff(y,x)),el('td',diff(x,y)));
+    return row;
+ }));
+ $('diff').textContent=names[b]+' 對 '+names[a]+'　｜　前五直接符合門數增加 '+p.win+' 題，持平 '+p.tie+' 題，減少 '+p.loss+' 題。符合率差 '+(p.pp>0?'+':'')+p.pp+' 個百分點，95% 區間 '+p.interval.join(' 到 ')+'。另測前 30 名找回課號 '+stats[a].found30+' → '+stats[b].found30+' 筆。';
+ const delta=r=>r.scores[b].direct-r.scores[a].direct;
+ const tests={'已評估':r=>!r.skip,'增加':r=>!r.skip&&delta(r)>0,'減少':r=>!r.skip&&delta(r)<0,'持平':r=>!r.skip&&!delta(r),'首名改變':r=>!r.skip&&r.top[a][0]!==r.top[b][0],'未評估':r=>!!r.skip};
+ $('tabs').replaceChildren();
+ for(const [k,test] of Object.entries(tests)){
+    const btn=el('button',k+' '+rows.filter(test).length);btn.setAttribute('aria-pressed',k===tab);
+    btn.onclick=()=>{tab=k;render()};$('tabs').append(btn)
+ }
+ const q=$('search').value.toLowerCase().trim();
+ const filtered=rows.filter(r=>tests[tab](r)&&[r.id,r.query,r.topic,...(r.skip?[]:[...r.top[a],...r.top[b]].map(c=>r.cards[c].name))].join(' ').toLowerCase().includes(q));
+ $('count').textContent=filtered.length+' 題';
+ $('list').replaceChildren(...filtered.map(r=>{
+    const box=el('article'),d=el('details'),head=el('summary'),pad=el('div','','pad');
+    head.append(el('span',r.id,'num'),document.createTextNode(r.query),el('small',r.skip||('直接符合 '+r.scores[a].direct+' → '+r.scores[b].direct+'　｜　'+r.cards[r.top[a][0]].name+' → '+r.cards[r.top[b][0]].name)));
+    pad.append(el('p','參考主題　'+(r.topic||'無')+'　／　實際向量輸入　'+(r.input||'無')+'　／　候選　'+(r.count??'未搜尋')));
+    if(!r.skip){const grid=el('div','','grid');grid.append(col(r,a),col(r,b));pad.append(grid)}
+    d.append(head,pad);box.append(d);return box;
+ }))
+}
+$('left').onchange=$('right').onchange=$('search').oninput=render;render()
+</script></html>

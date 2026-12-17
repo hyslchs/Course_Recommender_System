@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Sparkle, Warning, X } from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { CaretDown, Plus, SlidersHorizontal, Sparkle, Warning, X } from "@phosphor-icons/react";
 import { Button, Tabs, ToggleButton, ToggleButtonGroup, Toolbar } from "@heroui/react";
 import { getCatalog, getEmbeddingBundle } from "@/data/api";
-import { deleteRecord, getAllRecords, putRecord } from "@/data/db";
+import { isCurrent } from "@/domain/semester";
+import { deleteRecord, getAllRecords, getRecord, putRecord } from "@/data/db";
 import { track, trackWithLegacy, trackV3 } from "@/analytics/client";
 import { RecommendationSurface, useRecommendationRun } from "@/analytics/recommendation";
 import { courseConflicts, meetingsConflict } from "@/domain/eligibility";
@@ -15,13 +16,13 @@ import {
   getDefaultScheduleSections,
   hasUnscheduledMeeting,
   SCHEDULE_SECTION_TIMES,
-  sectionGridSpan,
+  formatSectionTimes, weekPatternLabel,
   unplacedBlock,
   weekdayLabels,
   type ScheduleBlock,
   type ScheduleSection,
 } from "@/domain/schedule";
-import { coursesInPlan } from "@/domain/scheduleUtils";
+import { courseForScheduleEntry, coursesInPlan } from "@/domain/scheduleUtils";
 import { rankScheduleSlotCourses } from "@/domain/scheduleRecommendation";
 import type { ScheduleSlotRecommendationResult } from "@/domain/scheduleRecommendation";
 import { useLocalDataState, useProfile } from "@/hooks/localData";
@@ -29,6 +30,8 @@ import { useSchedulePlans } from "@/hooks/useSchedulePlans";
 import { ConfirmDialog, Modal, StateAlert, useFeedback } from "@/components/ui";
 import type { CompletedCourse, Course, FixedScheduleEntry, RecommendationCategory, ScheduleEntry, SchedulePlan } from "@/domain/types";
 import type { AgeBucket } from "@/analytics/events";
+import "./ScheduleWorkspace.css";
+import { gridBookings } from "./gridBookings";
 import { ClassBlock } from "./ClassBlock";
 import { CourseDetails } from "./CourseDetails";
 import { ManualCoursePanel } from "./ManualCoursePanel";
@@ -72,11 +75,6 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
   const { plans, activePlan: active, selectPlan } = useSchedulePlans();
   const profile = useProfile();
   const { writable } = useLocalDataState();
-  // The undo action now outlives the render that queued it (it lives in the
-  // toast queue, not in component state), so it has to read the current plans
-  // rather than the ones captured when the course was removed.
-  const plansRef = useRef(plans);
-  plansRef.current = plans;
   const [viewMode, setViewMode] = useState<"default" | "full">("default");
   const [selectedBlock, setSelectedBlock] = useState<ScheduleBlock>();
   const [removeRequest, setRemoveRequest] = useState<{ courseId: string; courseName: string; conflicting: boolean }>();
@@ -95,7 +93,9 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
   const slotRequestRef = useRef(0);
   const slotButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const [activeSlotKey, setActiveSlotKey] = useState("");
-  const [mobileDay, setMobileDay] = useState(1);
+  const [bookingId, setBookingId] = useState("");
+  const timetableRef = useRef<HTMLDivElement>(null);
+  const [tool, setTool] = useState<"manage" | "add" | null>(null);
   const planTabsRef = useRef<HTMLDivElement>(null);
   const [planDialog, setPlanDialog] = useState<"create" | "rename" | "">("");
   const [planName, setPlanName] = useState("");
@@ -107,22 +107,42 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
   // opening is one run, so its impressions, clicks and adds join up the same way
   // 為你推薦's do — and are told apart on the dashboard by `method`.
   const slotRun = useRecommendationRun("schedule_slot");
-  const courses = coursesInPlan(catalog, active);
+  // Index the catalog once. Plan tabs should be cheap even with several copies.
+  const courseIndex = useMemo(() => new Map(catalog.map(course => [course.course_id, course])), [catalog]);
+  const summaries = useMemo(() => new Map(plans.map(plan => {
+    const courses = plan.entries.flatMap(entry => {
+      const course = courseIndex.get(entry.courseId);
+      return course ? [courseForScheduleEntry(course, entry)] : [];
+    });
+    const blocks = buildScheduleBlocks(courses, plan.fixedEntries ?? []);
+    const conflicts = new Set(blocks.filter(b => b.conflict).map(b => b.sourceId)).size;
+    const credits = courses.reduce((sum, course) => sum + (course.credits ?? 0), 0);
+    return [plan.id, { courses, blocks, conflicts, credits }];
+  })), [plans, courseIndex]);
+  const summary = active && summaries.get(active.id);
+  const courses = summary?.courses ?? [];
   const fixedEntries: FixedScheduleEntry[] = active?.fixedEntries ?? [];
-  const blocks = buildScheduleBlocks(courses, fixedEntries);
+  const blocks = summary?.blocks ?? [];
   const lockedCourseIds = new Set(active?.entries.filter((entry) => entry.locked).map((entry) => entry.courseId));
   const defaultSections = getDefaultScheduleSections(profile?.division);
   const visibleDays = viewMode === "full" ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5];
   const visibleSections: readonly ScheduleSection[] = viewMode === "full" ? FULL_SCHEDULE_SECTIONS : defaultSections;
   const hiddenSourceIds = new Set(blocks.filter((block) => !visibleDays.includes(block.weekday) || block.sections.some((section) => !visibleSections.includes(section as ScheduleSection))).map((block) => block.sourceId));
-  const conflictCount = new Set(blocks.filter((block) => block.conflict).map((block) => block.sourceId)).size;
+  const conflictCount = summary?.conflicts ?? 0;
   const unplacedCourses = courses.filter(hasUnscheduledMeeting);
-  const credits = courses.reduce((sum, course) => sum + (course.credits ?? 0), 0);
-  const mobileBlocks = blocks.filter((block) => block.weekday === mobileDay && sectionGridSpan(block, visibleSections));
+  const bookings = gridBookings(blocks, visibleSections);
+  const selectedBooking = bookingId ? bookings.find(b => b.blocks[0].id === bookingId && b.blocks.length > 1) : undefined;
+  const jumpToDay = (day: number) => {
+    const wrapper = timetableRef.current;
+    const header = wrapper?.querySelector<HTMLElement>(`[data-weekday="${day}"]`);
+    const corner = wrapper?.querySelector<HTMLElement>(".schedule-corner");
+    if (wrapper && header && corner) {
+      wrapper.scrollLeft += header.getBoundingClientRect().left - corner.getBoundingClientRect().right;
+    }
+  };
   const occupiedSlotKeys = new Set(blocks.flatMap((block) => block.sections.map((section) => `${block.weekday}-${section}`)));
   const emptySlotKeys = visibleSections.flatMap((section) => visibleDays.map((day) => `${day}-${section}`)).filter((key) => !occupiedSlotKeys.has(key));
   const resolvedActiveSlotKey = emptySlotKeys.includes(activeSlotKey) ? activeSlotKey : (emptySlotKeys[0] ?? "");
-  const mobileOpenSections = visibleSections.filter((section) => !occupiedSlotKeys.has(`${mobileDay}-${section}`));
   // The day-column floor is a custom property rather than a literal so that the
   // print sheet can drop it to 0 without knowing how many days are visible
   // (FIX51 P2-g). With `minmax(150px,1fr)` the seven tracks total 1122px against
@@ -143,7 +163,6 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
     container.querySelector(".tabs__list-container__scroll-prev")?.setAttribute("aria-label", "向左捲動方案標籤");
     container.querySelector(".tabs__list-container__scroll-next")?.setAttribute("aria-label", "向右捲動方案標籤");
   }, [plans.length]);
-  useEffect(() => { if (!visibleDays.includes(mobileDay)) setMobileDay(visibleDays[0]); }, [mobileDay, visibleDays]);
   useEffect(() => { if (resolvedActiveSlotKey !== activeSlotKey) setActiveSlotKey(resolvedActiveSlotKey); }, [activeSlotKey, resolvedActiveSlotKey]);
 
   const openDetails = (block: ScheduleBlock, trigger: HTMLButtonElement) => {
@@ -192,7 +211,7 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
         getCatalog(),
         getEmbeddingBundle(),
         getAllRecords<CompletedCourse & { id: string }>("completedCourses"),
-        getAllRecords<{ id: string }>("dismissedCourses"),
+        getAllRecords<{ id: string; term?: string }>("dismissedCourses"),
       ]);
       if (requestId !== slotRequestRef.current) return;
       const loadedData: LoadedSlotRecommendationData = {
@@ -201,7 +220,7 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
         vectors: bundle.vectors,
         dimension: bundle.index.dimension,
         completed,
-        dismissedIds: dismissed.map((item) => item.id),
+        dismissedIds: dismissed.filter(isCurrent).map((item) => item.id),
       };
       setLoadedSlotRecommendationData(loadedData);
       const ranked = rankLoadedSlotRecommendations(slot, loadedData, categoryFilters);
@@ -338,16 +357,21 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
         await putRecord("schedulePlans", { ...active, name, updatedAt: new Date().toISOString() });
         notify("課表方案已重新命名");
       }
+      setTool(null);
       setPlanDialog("");
     } catch (error) { notify("儲存課表方案失敗：" + (error as Error).message, "error"); }
   };
   const duplicatePlan = async () => {
     if (!active || !writable) return;
     const now = new Date().toISOString();
-    const plan: SchedulePlan = { ...active, id: crypto.randomUUID(), name: `${active.name}（副本）`, entries: active.entries.map((entry) => ({ ...entry, meetingsOverride: entry.meetingsOverride?.map((meeting) => ({ ...meeting, sections: [...meeting.sections] })) })), fixedEntries: active.fixedEntries?.map((entry) => ({ ...entry, meetings: entry.meetings.map((meeting) => ({ ...meeting, sections: [...meeting.sections] })) })), createdAt: now, updatedAt: now };
+    let name = `${active.name}（副本）`;
+    for (let i = 2; plans.some(item => item.name === name); i++) name = `${active.name}（副本 ${i}）`;
+    const plan: SchedulePlan = { ...active, id: crypto.randomUUID(), name, entries: active.entries.map((entry) => ({ ...entry, meetingsOverride: entry.meetingsOverride?.map((meeting) => ({ ...meeting, sections: [...meeting.sections] })) })), fixedEntries: active.fixedEntries?.map((entry) => ({ ...entry, meetings: entry.meetings.map((meeting) => ({ ...meeting, sections: [...meeting.sections] })) })), createdAt: now, updatedAt: now };
     try {
       await putRecord("schedulePlans", plan);
       await selectPlan(plan.id);
+      setTool(null);
+      notify(`已建立並切換到「${plan.name}」。`);
     } catch (error) { notify("建立課表副本失敗：" + (error as Error).message, "error"); }
   };
   const requestDeletePlan = () => {
@@ -363,6 +387,7 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
     try {
       await deleteRecord("schedulePlans", plan.id);
       await selectPlan(nextPlan.id);
+      setTool(null);
       notify(`已刪除課表方案「${plan.name}」`);
       setPlanDeleteRequest(undefined);
     } catch (error) {
@@ -405,7 +430,9 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
     // Was a bespoke `.undo-toast` rendered next to the timetable. It is now the
     // one shared queue (plan §6.3-3), which also gets it the 6s timeout and the
     // politeness mapping for free.
-    notify("已從課表移除課程。", "success", { label: "復原", onAction: () => undoRemove({ planId: active.id, entry }) });
+    setBookingId("");
+    const name = courseIndex.get(courseId)?.name_zh ?? "課程";
+    notify(`已從「${active.name}」移除「${name}」。`, "success", { label: "復原", onAction: () => undoRemove(active.id, entry, active.entries.indexOf(entry)) });
     if (selectedBlock?.sourceId === courseId) {
       detailTriggerRef.current = null;
       setSelectedBlock(undefined);
@@ -415,15 +442,21 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
     if (block.source !== "course" || !writable) return;
     setRemoveRequest({ courseId: block.sourceId, courseName: block.name, conflicting: Boolean(block.conflict) });
   };
-  const undoRemove = async (removed: { planId: string; entry: ScheduleEntry }) => {
+  // Undo may run after a navigation, a plan switch or a second edit. Read the
+  // original plan from storage to keep those changes and never recreate a deleted plan.
+  const undoRemove = async (planId: string, entry: ScheduleEntry, index: number) => {
     if (!writable) return;
-    const plan = plansRef.current.find((item) => item.id === removed.planId);
-    if (plan && !plan.entries.some((item) => item.courseId === removed.entry.courseId)) {
-      try {
-        await putRecord("schedulePlans", { ...plan, entries: [...plan.entries, removed.entry], updatedAt: new Date().toISOString() });
-        if (removed.entry.originalSource) trackV3("course_readded", { course_id: removed.entry.courseId, source: removed.entry.originalSource });
-      }
-      catch (error) { notify("復原課程失敗：" + (error as Error).message, "error"); }
+    try {
+      const plan = await getRecord<SchedulePlan>("schedulePlans", planId);
+      if (!plan) return notify("原課表方案已刪除，無法復原課程。", "error");
+      if (plan.entries.some(item => item.courseId === entry.courseId)) return notify("這門課已在原課表中。");
+      const entries = [...plan.entries];
+      entries.splice(index, 0, entry);
+      await putRecord("schedulePlans", { ...plan, entries, updatedAt: new Date().toISOString() });
+      notify(`已將「${courseIndex.get(entry.courseId)?.name_zh ?? "課程"}」復原到「${plan.name}」。`);
+      if (entry.originalSource) trackV3("course_readded", { course_id: entry.courseId, source: entry.originalSource });
+    } catch (error) {
+      notify("復原課程失敗：" + (error as Error).message, "error");
     }
   };
 
@@ -441,7 +474,11 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
     selectAllCategories: () => applySlotCategoryFilters([...scheduleRecommendationCategories]),
   };
 
-  return <section className="page" data-page="schedule"><div className="page-heading"><div><div className="eyebrow">安排多個選課方案</div><h1>我的課表</h1></div><button className="primary" type="button" disabled={!writable} onClick={createPlan}>新增方案</button></div>
+  return <section className="page schedule-workspace" data-page="schedule">
+    <div className="schedule-heading">
+      <h1>我的課表</h1>
+      {active && <Button variant="secondary" size="sm" onPress={createPlan} isDisabled={!writable}><Plus aria-hidden="true" />新增方案</Button>}
+    </div>
     {loadWarning ? <StateAlert action={<Button className="mt-2 min-h-11" isDisabled={loadWarning.retrying} isPending={loadWarning.retrying} variant="secondary" onPress={loadWarning.retry}>{loadWarning.retrying ? "重新載入中…" : "重新載入課表"}</Button>} live="polite" title="無法更新課表" tone="warning">{loadWarning.message}</StateAlert> : null}
     {/* `<h2>`, not `<h1>`: the page heading above already owns this route's single `<h1>` (plan R9). */}
     {!active ? <section className="empty-state"><h2 className="page-title">先建立一個課表方案</h2><p>建立課表後，你可以加入課程並檢查衝堂。</p><button className="primary" type="button" disabled={!writable} onClick={createPlan}>建立第一個方案</button></section> :
@@ -450,16 +487,44 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
          Arrow/Home/End) is gone: React Aria's `Tabs` owns the roving tabindex,
          the tab/panel wiring and the automatic activation. Only the selected
          plan's panel is rendered, which is exactly what `Tabs.Panel` mounts. */
-      <Tabs selectedKey={active.id} onSelectionChange={(key) => void selectPlan(String(key))}>
-      <Tabs.ListContainer ref={planTabsRef}><Tabs.List aria-label="課表方案" className="schedule-plan-tabs">{plans.map((plan) => <Tabs.Tab id={plan.id} key={plan.id}>{plan.name}<Tabs.Indicator /></Tabs.Tab>)}</Tabs.List></Tabs.ListContainer>
+      <Tabs selectedKey={active.id} onSelectionChange={(key) => { setTool(null); void selectPlan(String(key)); }}>
+      <Tabs.ListContainer ref={planTabsRef}>
+        <Tabs.List aria-label="課表方案" className="schedule-plan-tabs">
+          {[...plans].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(plan => {
+            const stats = summaries.get(plan.id)!;
+            return <Tabs.Tab id={plan.id} key={plan.id} aria-label={plan.name} aria-describedby={`plan-stats-${plan.id}`}>
+              <span className="plan-label">
+                <strong>{plan.name}</strong>
+                <span id={`plan-stats-${plan.id}`}>{stats.courses.length} 門課 · {stats.credits} 學分 <span className={stats.conflicts ? "plan-conflicts has-conflict" : "plan-conflicts"}>{stats.conflicts ? `${stats.conflicts} 項衝堂` : "無衝堂"}</span></span>
+              </span>
+              <Tabs.Indicator />
+            </Tabs.Tab>;
+          })}
+        </Tabs.List>
+      </Tabs.ListContainer>
       <Tabs.Panel id={active.id}>
+      <div className="schedule-print-summary">{active.name} · {courses.length} 門課 · {summary?.credits} 學分</div>
+      <div className="schedule-tools">
+        <Button variant="secondary" size="sm" aria-expanded={tool === "add"} aria-controls="schedule-add" onPress={() => setTool(tool === "add" ? null : "add")}>
+          <Plus aria-hidden="true" />手動加入課程<CaretDown aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" size="sm" aria-expanded={tool === "manage"} aria-controls="schedule-manage" onPress={() => setTool(tool === "manage" ? null : "manage")}>
+          <SlidersHorizontal aria-hidden="true" />管理方案<CaretDown aria-hidden="true" />
+        </Button>
+        {fixedEntries.length > 0 && <span>{fixedEntries.length} 個固定時段</span>}
+      </div>
+      <div id="schedule-manage" hidden={tool !== "manage"}>
       <Toolbar aria-label="課表方案操作" className="schedule-plan-actions"><strong>目前方案：{active.name}</strong><Button isDisabled={!writable} variant="secondary" onPress={renamePlan}>重新命名</Button><Button isDisabled={!writable} variant="secondary" onPress={() => void duplicatePlan()}>建立副本</Button><Button variant="secondary" onPress={printSchedule}>列印／另存 PDF</Button><Button aria-describedby={plans.length <= 1 ? "schedule-plan-delete-hint" : undefined} aria-label={plans.length <= 1 ? "無法刪除課表方案，至少保留一個方案" : `刪除課表方案「${active.name}」`} isDisabled={!writable || plans.length <= 1 || planDeleteBusy} variant="danger" onPress={requestDeletePlan}>{planDeleteBusy ? "刪除中…" : plans.length <= 1 ? "無法刪除" : "刪除方案"}</Button>{plans.length <= 1 && <span className="schedule-plan-delete-hint" id="schedule-plan-delete-hint">至少保留一個課表方案，無法刪除。</span>}</Toolbar>
-      <ManualCoursePanel catalog={catalog} plan={active} />
-      <div className="schedule-summary"><strong>{courses.length} 門課</strong><span>{credits} 學分</span>{fixedEntries.length > 0 && <span>{fixedEntries.length} 個固定時段</span>}</div>
-      {/* Was a `.schedule-conflict-summary` span wedged into the count strip, i.e.
-          a warning that looked like a statistic and was announced as one. */}
-      {conflictCount > 0 && <StateAlert className="schedule-conflict-alert" live="polite" title="課表有衝堂" tone="danger">{conflictCount} 門課的上課時間互相重疊，格線上以紅色斜線標示。</StateAlert>}
-      <Toolbar aria-label="課表顯示設定" className="schedule-view-toolbar"><div><strong>點空白時段找適合的課</strong><span>預設範圍依你的部別顯示；完整課表可查看所有星期與時段。</span></div>
+      </div>
+      <div id="schedule-add" hidden={tool !== "add"}>
+        <ManualCoursePanel catalog={catalog} plan={active} onAdded={() => setTool(null)} />
+      </div>
+      {conflictCount > 0 && <div className="schedule-conflict-alert" role="status">
+        <Warning aria-hidden="true" />
+        <strong>有 {conflictCount} 項安排衝堂</strong>
+        <span>點紅色斜線格查看或移除課程。</span>
+      </div>}
+      <Toolbar aria-label="課表顯示設定" className="schedule-view-toolbar"><div><strong>點空堂找課</strong><span>完整課表可查看週末與其他時段。</span></div>
         {/* `selectionMode="single"` makes React Aria emit `radiogroup`/`radio` +
             `aria-checked` instead of the old `group` + `aria-pressed`. That is the
             APG pattern for a mutually exclusive segmented control and is why the
@@ -469,7 +534,11 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
           <ToggleButton id="full">完整課表</ToggleButton>
         </ToggleButtonGroup></Toolbar>
       {viewMode === "default" && hiddenSourceIds.size > 0 && <StateAlert action={<Button className="mt-2 min-h-11" variant="secondary" onPress={() => setViewMode("full")}>顯示完整課表</Button>} className="schedule-hidden-notice" tone="info">目前預設範圍外有 {hiddenSourceIds.size} 門課。</StateAlert>}
-      <div className="mobile-day-picker"><strong id="mobile-day-picker-label">查看星期</strong><ToggleButtonGroup aria-labelledby="mobile-day-picker-label" disallowEmptySelection fullWidth selectedKeys={[String(mobileDay)]} selectionMode="single" onSelectionChange={(keys) => { const next = [...keys][0]; if (next) setMobileDay(Number(next)); }}>{visibleDays.map((day) => <ToggleButton aria-label={`星期${weekdayLabels[day - 1]}`} id={String(day)} key={day}>{weekdayLabels[day - 1]}</ToggleButton>)}</ToggleButtonGroup></div>
+      <div className="schedule-day-jumps" role="group" aria-label="跳至星期">
+        {visibleDays.map(day => <button type="button" aria-label={`跳至星期${weekdayLabels[day - 1]}`} key={day} onClick={() => jumpToDay(day)}>
+          {weekdayLabels[day - 1]}
+        </button>)}
+      </div>
       {/* `aria-rowcount`/`aria-colcount` count the header row and the section-label
           column, so the indices below are 1-based over the whole grid.
 
@@ -503,9 +572,9 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
           are what the grid structure is for, and the label was the only reason
           the cell had a name that could mismatch its content. Measured: 196
           findings -> 6. */}
-      <p className="schedule-scroll-hint" id="schedule-scroll-hint" role="note">課表可左右、上下滑動查看完整內容；星期與節次標題會固定顯示。</p>
-      <div className="timetable" role="region" tabIndex={0} aria-label={`${active.name}課表，可左右及上下捲動查看`} aria-describedby="schedule-scroll-hint"><div className="schedule-grid" style={gridStyle} role="grid" aria-colcount={visibleDays.length + 1} aria-rowcount={visibleSections.length + 1}>
-        <div className="schedule-row" role="row" aria-rowindex={1}><div className="schedule-corner" role="columnheader" aria-colindex={1} aria-rowindex={1}>節次</div>{visibleDays.map((day, dayIndex) => <div className="schedule-day-header" role="columnheader" aria-colindex={dayIndex + 2} aria-rowindex={1} key={day} style={{ gridColumn: dayIndex + 2, gridRow: 1 }}>星期{weekdayLabels[day - 1]}</div>)}</div>
+      <p className="schedule-scroll-hint" id="schedule-scroll-hint" role="note">點星期快速定位，也能左右滑動課表。</p>
+      <div className="timetable" ref={timetableRef} role="region" tabIndex={0} aria-label={`${active.name}課表，可左右及上下捲動查看`} aria-describedby="schedule-scroll-hint"><div className="schedule-grid" style={gridStyle} role="grid" aria-colcount={visibleDays.length + 1} aria-rowcount={visibleSections.length + 1}>
+        <div className="schedule-row" role="row" aria-rowindex={1}><div className="schedule-corner" role="columnheader" aria-colindex={1} aria-rowindex={1}>節次</div>{visibleDays.map((day, dayIndex) => <div className="schedule-day-header" data-weekday={day} role="columnheader" aria-colindex={dayIndex + 2} aria-rowindex={1} key={day} style={{ gridColumn: dayIndex + 2, gridRow: 1 }}>星期{weekdayLabels[day - 1]}</div>)}</div>
         {visibleSections.map((section, sectionIndex) => <div className="schedule-row" role="row" aria-rowindex={sectionIndex + 2} key={section}>
           <div className={`schedule-section-label ${EXTENDED_SCHEDULE_SECTIONS.includes(section as typeof EXTENDED_SCHEDULE_SECTIONS[number]) ? "extended" : ""}`} role="rowheader" aria-label={`${section} ${SCHEDULE_SECTION_TIMES[section]}`} aria-colindex={1} aria-rowindex={sectionIndex + 2} style={{ gridColumn: 1, gridRow: sectionIndex + 2 }}><strong>{section}</strong><time>{SCHEDULE_SECTION_TIMES[section]}</time></div>
           {visibleDays.map((day, dayIndex) => {
@@ -513,13 +582,40 @@ export function ScheduleWorkspace({ catalog, loadWarning }: { catalog: Course[];
             const occupied = occupiedSlotKeys.has(key);
             return <div className={`schedule-cell ${occupied ? "occupied" : ""}`} role="gridcell" aria-colindex={dayIndex + 2} aria-rowindex={sectionIndex + 2} key={key} style={{ gridColumn: dayIndex + 2, gridRow: sectionIndex + 2 }}>{!occupied && <button ref={(element) => { if (element) slotButtonRefs.current.set(key, element); else slotButtonRefs.current.delete(key); }} type="button" className="schedule-slot-button" tabIndex={resolvedActiveSlotKey === key ? 0 : -1} aria-label={`找課：星期${weekdayLabels[day - 1]} ${section} 可以排入的課程`} onFocus={() => setActiveSlotKey(key)} onKeyDown={(event) => onSlotKeyDown(event, dayIndex, sectionIndex)} onClick={() => void loadSlotRecommendations({ weekday: day, section })}><Sparkle aria-hidden="true" /><span>找課</span></button>}</div>;
           })}
-          {blocks.map((block) => {
-            const dayIndex = visibleDays.indexOf(block.weekday); const span = sectionGridSpan(block, visibleSections); if (dayIndex === -1 || !span || span.start !== sectionIndex) return null;
-            const blockStyle = { gridColumn: dayIndex + 2, gridRow: `${span.start + 2} / span ${span.span}`, width: `calc(${100 / block.laneCount}% - 6px)`, marginLeft: `calc(${block.lane * 100 / block.laneCount}% + 3px)` } as CSSProperties;
-            return <div className="schedule-block-cell" role="gridcell" aria-colindex={dayIndex + 2} key={block.id}><ClassBlock block={block} locked={lockedCourseIds.has(block.sourceId)} onRemove={() => requestRemove(block)} onSelect={openDetails} onToggleLock={() => void toggleLock(block.sourceId)} style={blockStyle} variant="grid" /></div>;
+          {bookings.map(booking => {
+            const dayIndex = visibleDays.indexOf(booking.weekday);
+            if (dayIndex === -1 || booking.start !== sectionIndex) return null;
+            const [block] = booking.blocks;
+            const hasConflict = booking.blocks.some(item => item.conflict);
+            const blockStyle: CSSProperties = { gridColumn: dayIndex + 2, gridRow: `${booking.start + 2} / span ${booking.end - booking.start}`, marginInline: 3 };
+            return <div className="schedule-block-cell" role="gridcell" aria-colindex={dayIndex + 2} key={block.id}>
+              {booking.blocks.length === 1 ? (
+                <ClassBlock block={block} locked={lockedCourseIds.has(block.sourceId)} onRemove={writable && block.source === "course" ? () => requestRemove(block) : undefined} onSelect={openDetails} onToggleLock={writable && block.source === "course" ? () => void toggleLock(block.sourceId) : undefined} style={blockStyle} variant="grid" />
+              ) : (
+                <button type="button" className={`class-block booking-stack${hasConflict ? " conflict" : ""}`} style={blockStyle}
+                  aria-haspopup="dialog" onClick={() => setBookingId(block.id)}>
+                  <strong>{hasConflict && <Warning aria-hidden="true" />}{booking.blocks.length} 項{hasConflict ? "衝堂" : "同時段安排"} · 查看</strong>
+                  {booking.blocks.map(item => <span key={item.id}>{item.name} {weekPatternLabel(item.weekPattern)} {item.sections.join("、")}</span>)}
+                </button>
+              )}
+            </div>;
           })}
         </div>)}
-      </div><div className="mobile-schedule-list">{!mobileBlocks.length && <p className="muted">星期{weekdayLabels[mobileDay - 1]}目前沒有課程。</p>}{mobileBlocks.map((block) => <ClassBlock block={block} key={block.id} locked={lockedCourseIds.has(block.sourceId)} onRemove={() => requestRemove(block)} onSelect={openDetails} onToggleLock={() => void toggleLock(block.sourceId)} variant="list" />)}<div className="mobile-open-slots"><strong>點空堂找課</strong><div>{mobileOpenSections.map((section) => <button type="button" key={section} aria-label={`找課：星期${weekdayLabels[mobileDay - 1]} ${section} ${SCHEDULE_SECTION_TIMES[section]} 可以排入的課程`} onClick={() => void loadSlotRecommendations({ weekday: mobileDay, section })}><Sparkle aria-hidden="true" /><span><strong>{section}</strong><time>{SCHEDULE_SECTION_TIMES[section]}</time></span></button>)}</div></div></div></div>
+      </div></div>
+      <Modal open={Boolean(selectedBooking)} title={selectedBooking?.blocks.some(item => item.conflict) ? "查看衝堂課程" : "查看同時段安排"} onClose={() => setBookingId("")} className="schedule-bookings">
+        {selectedBooking?.blocks.map(item => <article key={item.id}>
+          <h3>{item.name}</h3>
+          <p>星期{weekdayLabels[item.weekday - 1]} {item.sections.join("、")} {formatSectionTimes(item.sections)} {weekPatternLabel(item.weekPattern)}</p>
+          <p>{item.teacher} {item.room}</p>
+          <div>
+            <Button size="sm" variant="secondary" onPress={event => openDetails(item, event.target as HTMLButtonElement)}>查看詳情</Button>
+            {item.source === "course" && <>
+              <Button size="sm" variant="secondary" isDisabled={!writable} onPress={() => void toggleLock(item.sourceId)}>{lockedCourseIds.has(item.sourceId) ? "解除鎖定" : "鎖定"}</Button>
+              <Button size="sm" variant="danger" aria-label={`移除課程：${item.name}`} isDisabled={!writable} onPress={() => requestRemove(item)}>移除</Button>
+            </>}
+          </div>
+        </article>)}
+      </Modal>
       {unplacedCourses.length > 0 && <section className="unplaced-courses"><h2>時間未定／待安排</h2><StateAlert live="polite" tone="warning">{unplacedCourses.length} 門課的上課時間未定。它們不會被誤放進星期一，指定時間後才會出現在格狀課表。</StateAlert>{unplacedCourses.map((course) => <div className="unplaced-course-row" key={course.course_id}><button onClick={(event) => openDetails(unplacedBlock(course), event.currentTarget)}><strong>{course.name_zh}</strong><span>{formatMeetings(course)}</span></button><button aria-label={`移除課程：${course.name_zh}`} className="unplaced-course-remove" disabled={!writable} type="button" onClick={(event) => { event.stopPropagation(); setRemoveRequest({ courseId: course.course_id, courseName: course.name_zh, conflicting: false }); }}><X aria-hidden="true" /></button></div>)}</section>}
       {selectedBlock && <CourseDetails block={selectedBlock} catalog={catalog} scheduledCourses={courses} plan={active} onClose={closeDetails} />}
       <RecommendationSurface value={slotRun.surface}><SlotRecommendationContext.Provider value={slotRecommendationValue}><SlotRecommendationDialog /></SlotRecommendationContext.Provider></RecommendationSurface>

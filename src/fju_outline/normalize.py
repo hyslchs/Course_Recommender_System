@@ -50,8 +50,9 @@ def normalize_course_record(
     )
     organization["study_level"] = infer_study_level(organization)
     organization["audience_grade"] = infer_audience_grade(organization)
+    course = _normalize_course(list_row, detail)
     if department_catalog:
-        enrich_organization_department(organization, department_catalog)
+        enrich_organization_department(organization, department_catalog, course=course)
 
     canonical = {
         "schema_version": "fju_outline_v1",
@@ -67,7 +68,7 @@ def normalize_course_record(
             "pdf_endpoint": "OutlineFileOutput/CourseOutlinePDF",
             "pdf_params": {"jonCouSn": jon_cou_sn, "lcid": lcid},
         },
-        "course": _normalize_course(list_row, detail),
+        "course": course,
         "course_tags": _normalize_course_tags(list_row),
         "organization": organization,
         "teachers": _normalize_teachers(list_row, detail, info_book),

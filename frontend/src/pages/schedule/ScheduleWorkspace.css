@@ -1,0 +1,86 @@
+.schedule-workspace.page { padding-top: clamp(1rem, 3vw, 2rem); }
+.schedule-heading, .schedule-tools {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+}
+.schedule-heading { justify-content: space-between; margin-bottom: .75rem; }
+.schedule-heading h1 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.35; margin: 0; letter-spacing: normal; }
+.schedule-workspace .schedule-plan-tabs { border-radius: 1rem; }
+.schedule-plan-tabs .tabs__tab { min-height: 4rem; padding: .5rem 1rem; }
+.schedule-plan-tabs .plan-label { display: grid; gap: .18rem; line-height: 1.4; text-align: center; }
+.plan-label strong { overflow: hidden; text-overflow: ellipsis; max-width: 18rem; white-space: nowrap; }
+.plan-label > span { font-size: .875rem; color: var(--muted); }
+.plan-label .plan-conflicts::before { content: " · "; }
+.plan-label .has-conflict { color: var(--danger); font-weight: 700; }
+.schedule-tools { margin-bottom: .4rem; }
+.schedule-tools .button { padding-inline: .75rem; }
+.schedule-tools .button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.schedule-tools .button svg:last-child { width: .8rem; }
+.schedule-tools > span { font-size: .875rem; color: var(--muted); }
+.schedule-workspace .schedule-add-card { padding: 1rem; gap: .75rem; margin-bottom: .5rem; }
+.schedule-workspace .schedule-add-card p { margin: 0; color: var(--muted); }
+.schedule-workspace .schedule-view-toolbar {
+  flex-direction: row; align-items: center; margin: .45rem 0; gap: .4rem; flex-wrap: wrap;
+  background: transparent; border: 0; padding: 0;
+}
+.schedule-workspace .schedule-view-toolbar strong { font-size: .95rem; }
+.schedule-workspace .schedule-view-toolbar .toggle-button { padding-inline: .65rem; }
+.schedule-day-jumps, .schedule-print-summary { display: none; }
+.schedule-workspace .schedule-conflict-alert {
+  display: flex; gap: .35rem; align-items: center; padding: .5rem .6rem; font-size: .9rem;
+  color: var(--danger); background: var(--danger-soft); border-radius: .65rem;
+}
+.schedule-conflict-alert > :is(svg, strong) { flex-shrink: 0; }
+.schedule-conflict-alert span { color: var(--surface-foreground); }
+.schedule-workspace .schedule-grid button.booking-stack {
+  padding: .45rem .6rem; gap: .3rem; color: var(--surface-foreground); min-width: 0;
+}
+.schedule-grid .booking-stack > strong { flex: none; }
+.schedule-grid .booking-stack > span { flex: none; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.schedule-bookings article { border-top: 1px solid var(--line); padding: 1rem 0; overflow-wrap: anywhere; }
+.schedule-bookings article h3, .schedule-bookings article p { margin: 0 0 .35rem; }
+.schedule-bookings article p { color: var(--muted); }
+.schedule-bookings article > div { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+.schedule-bookings article .button:last-child:not(:only-child) { margin-inline-start: auto; }
+.slot-recommendation-dialog.modal__dialog { width: min(44rem, calc(100vw - 2rem)); max-width: none; }
+.slot-recommendation-dialog .slot-category-filters { border: 0; padding: 0; margin: 0; min-width: 0; }
+.slot-recommendation-dialog .slot-category-filter-options { gap: .4rem; }
+.slot-recommendation-dialog .slot-category-filter { padding-inline: .65rem; justify-content: center; font-size: .9rem; }
+.slot-recommendation-dialog .slot-category-filter-options > button:last-child { min-height: 44px; }
+.slot-recommendation-dialog .slot-info { margin: .6rem 0; font-size: .9rem; color: var(--muted); }
+.slot-info summary, .slot-recommendation-list summary { cursor: pointer; line-height: 1.6; padding-block: .55rem; color: var(--accent); }
+.slot-info p { margin: .35rem 0; }
+.slot-recommendation-dialog .slot-confidence-note { margin: .5rem 0; padding: .45rem .65rem; font-size: .875rem; }
+.slot-recommendation-dialog .meeting { color: var(--surface-foreground); font-weight: 600; margin: .4rem 0; }
+.slot-recommendation-dialog .slot-recommendation-actions { margin-top: .25rem; flex-wrap: wrap; }
+@media screen and (max-width: 767.98px) {
+  .schedule-plan-tabs .tabs__tab { padding-inline: .45rem; }
+  .schedule-plan-tabs .plan-conflicts { display: block; }
+  .schedule-plan-tabs .plan-conflicts::before { content: none; }
+  .schedule-plan-tabs .plan-label > span { font-size: .8125rem; }
+  .schedule-workspace .schedule-view-toolbar > div:first-child > span { display: none; }
+  .schedule-workspace .schedule-plan-actions { flex-direction: row; }
+  .schedule-workspace .schedule-plan-actions strong { flex-basis: 100%; overflow-wrap: anywhere; }
+  .schedule-workspace .schedule-day-jumps { display: flex; flex-wrap: wrap; gap: .2rem; margin: .5rem 0; }
+  .schedule-day-jumps button {
+    color: var(--accent); background: var(--surface); border: 1px solid var(--line);
+    border-radius: .6rem; min-height: 44px; flex: 1 1 36px; padding: 0;
+  }
+  .schedule-day-jumps button:is(:focus-visible,:hover) { background: var(--default-hover); }
+  .schedule-workspace .schedule-tools .button { padding-inline: .5rem; gap: .28rem; }
+  .schedule-workspace .schedule-view-toolbar .toggle-button { padding-inline: .48rem; }
+  .slot-recommendation-dialog .slot-category-filter-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .slot-recommendation-dialog .slot-category-filter { padding-inline: .35rem; }
+  .slot-recommendation-dialog .slot-recommendation-heading { flex-direction: column; }
+  .slot-recommendation-dialog .slot-recommendation-list article { padding: .8rem; gap: .4rem; }
+  .slot-recommendation-dialog .slot-recommendation-rank { display: none; }
+  .slot-recommendation-dialog .slot-recommendation-actions { flex-direction: row; }
+  .slot-recommendation-dialog .slot-recommendation-actions > :is(button,a) { width: auto; flex: 1 1 105px; padding-inline: .3rem; }
+}
+@media print {
+  .schedule-heading button, .schedule-tools, #schedule-manage, #schedule-add, .schedule-day-jumps { display: none !important; }
+  .schedule-conflict-alert span { display: none; }
+  .schedule-print-summary { display: block; margin-bottom: .35rem; }
+  .schedule-workspace .schedule-grid button.booking-stack { font-size: .72rem; padding: .18rem; gap: .1rem; }
+  .schedule-workspace .booking-stack > strong { display: none; }
+  .schedule-workspace .booking-stack > span { white-space: normal; overflow-wrap: anywhere; }
+}

@@ -3,13 +3,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describeConflicts } from "./conflictDetails";
 import { ScheduleWorkspace } from "./ScheduleWorkspace";
 import { ProfileContext } from "@/hooks/localData";
 import { SchedulePlanContext } from "@/hooks/useSchedulePlans";
 import type { Course, Meeting, Profile, SchedulePlan } from "@/domain/types";
 
 const apiMocks = vi.hoisted(() => ({ getCatalog: vi.fn(), getCourses: vi.fn(), getEmbeddingBundle: vi.fn() }));
-const dbMocks = vi.hoisted(() => ({ deleteRecord: vi.fn(), getAllRecords: vi.fn(), putRecord: vi.fn() }));
+const dbMocks = vi.hoisted(() => ({ deleteRecord: vi.fn(), getRecord: vi.fn(), getAllRecords: vi.fn(), putRecord: vi.fn() }));
+const notify = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/components/ui")>()),
+  useFeedback: () => ({ notify }),
+}));
 vi.mock("@/data/api", () => apiMocks);
 vi.mock("@/data/db", () => dbMocks);
 
@@ -155,7 +161,23 @@ describe("schedule workspace", () => {
     })));
   });
 
-  it("keeps the last plan but shows that it cannot be deleted", () => {
+  it("restores the removed course to its original plan without overwriting later edits", async () => {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "移除課程：日間課程" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "移除課程" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining("日間課程"), "success", expect.objectContaining({ label: "復原" })));
+    const edited = { ...plan, entries: [plan.entries[1], { courseId: "candidate", locked: true }] };
+    dbMocks.getRecord.mockResolvedValueOnce(edited);
+    await notify.mock.calls.at(-1)![2].onAction();
+    expect(dbMocks.getRecord).toHaveBeenCalledWith("schedulePlans", plan.id);
+    expect(dbMocks.putRecord).toHaveBeenLastCalledWith("schedulePlans", expect.objectContaining({
+      id: plan.id, entries: [plan.entries[0], ...edited.entries],
+    }));
+  });
+
+  it("keeps the last plan but shows that it cannot be deleted", async () => {
+    expect(screen.queryByRole("toolbar", { name: "課表方案操作" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "管理方案" }));
     const actions = screen.getByRole("toolbar", { name: "課表方案操作" });
     const deleteButton = within(actions).getByRole("button", { name: "無法刪除課表方案，至少保留一個方案" });
 
@@ -169,6 +191,7 @@ describe("schedule workspace", () => {
     const selectPlan = vi.fn(async () => undefined);
     cleanup();
     renderWorkspace(profile, [plan, secondPlan], plan, selectPlan);
+    await user.click(screen.getByRole("button", { name: "管理方案" }));
 
     await user.click(within(screen.getByRole("toolbar", { name: "課表方案操作" })).getByRole("button", { name: "刪除課表方案「測試方案」" }));
     const dialog = await screen.findByRole("alertdialog");
@@ -177,6 +200,33 @@ describe("schedule workspace", () => {
     await user.click(within(dialog).getByRole("button", { name: "刪除方案" }));
     await waitFor(() => expect(dbMocks.deleteRecord).toHaveBeenCalledWith("schedulePlans", "plan"));
     expect(selectPlan).toHaveBeenCalledWith("plan-2");
+  });
+
+  it("shows both overlapping course names and allows removal from a shared cell", async () => {
+    const user = userEvent.setup();
+    cleanup();
+    renderWorkspace(profile, [{ ...plan, entries: [
+      ...plan.entries,
+      { courseId: "candidate", locked: false, meetingsOverride: [{ weekday: 1, sections: ["D3", "D4"], room: null, week_pattern: "A" }] },
+    ] }]);
+    const group = within(screen.getByRole("grid")).getByRole("button", { name: /2 項衝堂/ });
+    await user.click(group);
+    const dialog = within(await screen.findByRole("dialog", { name: "查看衝堂課程" }));
+    expect(dialog.getByText("日間課程")).toBeInTheDocument();
+    expect(dialog.getByText("資料分析實務")).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "移除課程：資料分析實務" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "移除課程" }));
+    await waitFor(() => expect(dbMocks.putRecord).toHaveBeenCalledWith("schedulePlans", expect.objectContaining({ entries: plan.entries })));
+  });
+
+  it("names only the overlapping sections with each scheduled course and fixed commitment", () => {
+    const candidate = { name_zh: "新課", meetings: [{ weekday: 1, sections: ["D3", "D4"], room: null, week_pattern: "S" }] };
+    const fixed = { id: "fixed", name: "打工", locked: true, meetings: [{ weekday: 1, sections: ["D4"], room: null, week_pattern: "S" }] };
+    const message = describeConflicts(candidate, catalog, [fixed]);
+    expect(message).toContain("「新課」與「日間課程」在星期一 D3（10:10–11:00）衝堂");
+    expect(message).toContain("「新課」與「打工」在星期一 D4（11:10–12:00）衝堂");
+    expect(describeConflicts(candidate, [], [{ ...fixed, meetings: [{ ...fixed.meetings[0], week_pattern: "D" }] }])).toBe("");
+    expect(describeConflicts(candidate, [], [{ ...fixed, meetings: [{ ...fixed.meetings[0], week_pattern: null }] }])).toContain("可能衝堂");
   });
 
   it("warns when the default range hides occupied uncommon periods", async () => {

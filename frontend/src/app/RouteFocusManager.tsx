@@ -31,7 +31,9 @@ export function RouteFocusManager() {
       if (!first && !focusWasLost) return;
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
-      if (first) heading.scrollIntoView({ block: "start" });
+      // The main landmark has the responsive sticky-header offset. Scrolling
+      // the h1 itself hides it and can clip actions that sit above its baseline.
+      if (first) main?.scrollIntoView({ block: "start", behavior: "instant" });
     };
     const observer = new MutationObserver(focusHeading);
     const frame = window.requestAnimationFrame(() => {

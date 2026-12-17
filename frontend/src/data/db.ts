@@ -1,4 +1,5 @@
 import type { CompletedCourse, Profile, SchedulePlan } from "@/domain/types";
+import { currentTerm } from "@/domain/semester";
 
 export const DB_NAME = "fju-course-recommender";
 /**
@@ -179,7 +180,8 @@ async function writeBatches(batches: readonly (readonly [StoreName, readonly obj
 async function writeRecords<T extends object>(store: StoreName, values: readonly T[]): Promise<void> {
   assertPersonalWriteAvailable(store);
   try {
-    await writeBatches([[store, values]]);
+    const scoped = store === "schedulePlans" || store === "dismissedCourses" || store === "favorites";
+    await writeBatches([[store, scoped ? values.map(row => ({ term: currentTerm, ...row })) : values]]);
   } catch (error) {
     reportPersonalStorageError(store, "write", error);
     throw error;

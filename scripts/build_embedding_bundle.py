@@ -44,7 +44,7 @@ def package_version(name: str) -> str | None:
         return None
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, encoder=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--canonical", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="Final vector directory; must not exist")
@@ -82,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
 
     temporary = Path(tempfile.mkdtemp(prefix=f".{args.output.name}.", dir=args.output.parent))
     try:
-        encoder = EmbeddingGemmaEncoder(
+        encoder = encoder or EmbeddingGemmaEncoder(
             EMBEDDING_GEMMA_MODEL,
             model_revision=EMBEDDING_GEMMA_REVISION,
             tokenizer_revision=EMBEDDING_GEMMA_REVISION,
@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         route_index = json.loads((temporary / "query-route-index.json").read_text(encoding="utf-8"))
         canonical_sha256 = sha256(args.canonical)
         canonical_meta = {
-            "path": "canonical/course_outlines_1151.jsonl",
+            "path": f"canonical/{args.canonical.name}",
             "sha256": canonical_sha256,
             "bytes": args.canonical.stat().st_size,
             "record_count": len(records),

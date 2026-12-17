@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>為什麼推薦這堂？｜推薦卡片展示</title>
+<style>
+:root{--green:#0d5238;--ink:#172f26;--dim:#50665d;--line:#d4dfd7;--light:#eff6f0;--paper:#f7f8f5;--amber:#744514}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 "Microsoft JhengHei",system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:42px 32px}header,.row,.modes,nav,.meta,.ref,summary,.where,.caution,footer{display:flex;align-items:center;gap:10px}
+header,.row,summary,footer{justify-content:space-between}header,nav,.row,.meta,footer{flex-wrap:wrap}h1,h2,h3,p,blockquote{margin:0}
+h1{font-size:clamp(1.7rem,4vw,2.3rem);letter-spacing:-.04em;line-height:1.35}h2{font-size:1.42rem;line-height:1.4}
+h3{color:var(--green);font-size:.95rem;font-weight:700;display:flex;align-items:center;gap:7px}
+svg{display:inline-block;width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.kicker{font-size:14px;font-weight:700;color:var(--green);margin:0 0 6px;letter-spacing:.08em}
+button,summary,a{touch-action:manipulation;cursor:pointer;min-height:44px;font:inherit;color:var(--green);font-weight:600}
+button{padding:8px 16px;border-radius:9px;border:1px solid var(--line);background:white}
+button:hover,summary:hover,a:hover{background:#e8f1e9}button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #247cbe;outline-offset:2px}
+button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+.modes{padding:4px;border:1px solid var(--line);background:#edf1ed;border-radius:13px;gap:3px}
+.modes button{border:0;background:transparent}.modes button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 1px 4px #1e43381f}
+nav{margin:26px 0 18px}nav button{border-radius:30px;font-size:.95rem}
+#intent{display:flex;align-items:center;gap:13px;margin:0 0 22px;border-bottom:1px solid var(--line);padding:0 0 18px;color:var(--green);font-size:1.13rem}
+#intent span{font-weight:700}#intent small{font-size:.87rem;color:var(--dim);margin-left:auto;white-space:nowrap}
+#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+article{min-width:0;padding:24px 24px 12px;border-radius:18px;background:white;border:1px solid var(--line);box-shadow:0 3px 9px #18392505}
+small,footer{color:var(--dim);font-size:.9rem}.row{margin:0 0 12px}
+.rank{color:var(--green);font-weight:800;font-size:1.05rem}.meta{color:var(--dim);margin:8px 0 21px;font-size:.93rem;gap:6px 12px}
+.meta span+span:before{content:"";display:inline-block;height:.88em;vertical-align:-1px;border-left:1px solid #bdcdc1;margin-right:12px}
+.why{padding:17px 19px 15px;border-radius:12px;background:var(--light);color:var(--green)}
+.lead{font-size:1.19rem;line-height:1.55;font-weight:700;margin:10px 0 5px;color:var(--ink);text-wrap:pretty}
+.desc{color:#344e42;line-height:1.72;text-wrap:pretty}
+mark{background:linear-gradient(transparent 63%,#c4e9ae 63%);color:var(--green)}
+.where{margin-top:15px;align-items:baseline;font-size:.9rem;gap:9px;font-weight:600}
+.where b{font-size:.85rem;flex:none;white-space:nowrap;color:var(--green);border:1px solid #c7ddcf;background:white;border-radius:6px;padding:1px 7px}
+.caution{padding:10px 12px;background:#fff6e5;border-radius:9px;color:var(--amber);margin:12px 0 4px;align-items:flex-start;font-size:.95rem}
+.caution svg{margin-top:3px;width:18px;height:18px}.old{border-left:3px solid var(--green);border-radius:0;font-size:.94rem}.old p{padding:5px 0 0 5px}
+summary{font-size:.95rem;list-style:none;padding:6px 2px;margin-top:5px}summary::-webkit-details-marker{display:none}details[open] summary svg{transform:rotate(180deg)}
+details[open] .closed,details:not([open]) .opened{display:none}
+blockquote{border-left:2px solid #bdd7c3;margin:10px 0 14px;padding-left:13px;overflow-wrap:anywhere;font-size:.95rem}blockquote small{display:block;font-weight:700;margin-bottom:3px}
+a{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-size:.94rem}a svg{width:16px;height:16px}
+footer{margin:24px 0;font-size:.86rem}
+@media(max-width:820px){main{padding:26px 18px}#list{grid-template-columns:1fr}article{padding:20px 18px 10px}nav{gap:8px;margin:18px 0}nav button{padding:7px 12px}#intent small{display:none}.modes{margin-top:6px}.why{padding:15px}h2{font-size:1.3rem}.lead{font-size:1.125rem}.meta{gap:6px 8px}.meta span+span:before{margin-right:8px}}
+@media(max-width:365px){main{padding:20px 12px}article{padding:15px 12px 8px}.where{flex-wrap:wrap}.modes button{padding:6px 11px}}
+</style></head>
+<body><main>
+<header><div><p class="kicker">1151 學期　／　課程推薦展示</p><h1>為什麼推薦這堂？</h1></div>
+<div class="modes" role="group" aria-label="顯示方式"><button id="before" aria-pressed="false">目前版本</button><button id="after" aria-pressed="true">新版提案</button></div></header>
+<nav aria-label="切換搜尋情境"></nav>
+<section aria-live="polite"><div id="intent"></div><div id="list"></div></section>
+<footer><span>節錄實際搜尋結果，保留原排名。推薦短句為手寫示範，展開可核對課綱。</span><a href="index.html">查看摘錄實驗 ↗</a></footer>
+</main>
+<script>
+const courses={"741674":["Excel試算表實務應用","楊志田",2,5,["E3","E4"],"https://outline.fju.edu.tw/#/outlineSearch/outlineView/741674/1028"],"742530":["錄影創作","柯妧青",2,3,["D7","D8"],"https://outline.fju.edu.tw/#/outlineSearch/outlineView/742530/1028"],"742531":["數位剪輯與後製","黃盟欽",2,4,["D3","D4"],"https://outline.fju.edu.tw/#/outlineSearch/outlineView/742531/1028"],"743452":["程式設計(三)","葉佐任",3,4,["D5","D6","D7"],"https://outline.fju.edu.tw/#/outlineSearch/outlineView/743452/1028"],"743463":["程式設計(一)","王國華",3,1,["D5","D6","D7"],"https://outline.fju.edu.tw/#/outlineSearch/outlineView/743463/1028"],"743634":["心理學","徐千惠",2,2,["D3","D4"],"https://outline.fju.edu.tw/#/outlineSearch/outlineView/743634/1028"],"744666":["夢工作","謝昀蓁",2,1,["D1","D2"],"https://outline.fju.edu.tw/#/outlineSearch/outlineView/744666/1028"],"745649":["Excel 試算表的統計應用","王翠蘭",2,1,["D8","E0"],"https://outline.fju.edu.tw/#/outlineSearch/outlineView/745649/1028"]};
+const examples=[
+ ['Excel 樞紐分析','我想學 Excel 樞紐分析','Excel 樞紐分析表製作與應用',[
+ [741674,1,'用<mark>樞紐分析</mark>做出彙整報表','第 6 週先練習排序和篩選，第 12 週再把資料整理成報表。','第 12 週','Excel 樞紐分析','',[
+ ['第 6 週','EXCEL排序、資料剖析、篩選'],['第 12 週','EXCEL樞紐分析'],['第 12 週單元摘錄','就算是第一次使用EXCEL，這單元完成後，就可輕鬆上手此工具，完成看起來不簡單的資料彙整報表。']]],
+ [745649,2,'用<mark>樞紐分析</mark>比較不同類別的資料','這堂課從統計的角度切入，會教你什麼時候用交叉分析，也安排了動手練習。','第 12 週','交叉分析與實作','',[
+ ['第 12 週','交叉分析 1.交叉分析功能與運用時機簡述 2.離散資料的交叉(樞紐)分析 3.以邏輯函數將連續資料變形為離散型態以便交叉分析 4.交叉分析的應用與活用 5.動手做做看']]]]],
+ ['睡眠','有沒有跟睡眠有關的課？','睡眠',[
+ [744666,1,'從<mark>夢境</mark>探索自己的經驗','課程介紹解夢理論，也會討論焦慮、恐懼和夢魘。','第 11 週','焦慮恐懼夢魘與夢工作','如果你想了解睡眠的生理機制，這份進度未明列這個主題。',[
+ ['課程目標摘錄','二、能應用夢的解釋理論於自我夢境的探索與覺察。'],['第 11 週','焦慮恐懼夢魘與夢工作']]],
+ [743634,4,'在「意識」單元認識<mark>睡眠與夢</mark>','這門課介紹心理學的不同領域。第 9、10 週的進度都列出睡眠與夢，也包含催眠等題目。','第 9、10 週','意識與睡眠','',[
+ ['課程目標摘錄','1.介紹心理學的主要理論與議題，增進學生在心理學之整體及概括性知識'],['第 9、10 週','意識 1.意識層面 2.睡眠與夢 3.催眠 4.心理作用藥物']]]]],
+ ['手機剪輯','我想用手機剪輯 Reels','Reels 短影音剪輯、手機剪輯',[
+ [742530,1,'認識<mark>跳剪</mark>等影片剪輯手法','課程涵蓋拍攝、燈光與收音。第 13 週會介紹連戲剪輯、平行剪輯和跳剪。','第 13 週','剪輯的功能與種類','課綱沒有說明能否只用手機完成作業。',[
+ ['課程目標摘錄','藉由實務操作包括攝影、燈光、剪輯、收音，以熟悉紀錄片及劇情影片製作流程與創作模式'],['第 13 週','剪輯的功能與種類風格：連戲剪輯、 平行剪輯、跳剪']]],
+ [742531,3,'用 <mark>Premiere</mark> 練習剪輯與轉場','從軟體操作開始，第 5、6 週練習轉場與簡易特效，後續還有剪輯案例製作。','第 5、6 週','轉場概念與簡易特效','課程主要使用 Adobe Premiere，能否使用手機剪輯 Reels 仍需確認。',[
+ ['課程目標摘錄','本課程主要透過Adobe premiere剪輯軟體，教導學生熟悉其界面操作技術與能力'],['第 5、6 週摘錄','Sequence概念 工具使用-轉場概念與簡易特效'],['第 16 週','剪輯案例製作 功能效果運用']]]]],
+ ['C++','我想學 C++','C++',[
+ [743463,1,'用 <mark>C/C++</mark> 寫程式、練習除錯','課程目標明列 C/C++。前兩週的進度從 C 語言開始，包含記憶體概念和流程控制。','課程目標','程式撰寫與除錯','',[
+ ['課程目標','學習C/C++程式語言及利用整合開發工具來撰寫程式，培養基本程式編程及除錯能力。'],['第 1 週摘錄','Introduction to C Programming 1. A Simple C Program 2. Memory Concepts'],['第 2 週摘錄','Structured Program Development in C 1. Pseudocode 2. Control Structure']]],
+ [743452,5,'這門課用的是 Java','你會接觸物件、類別與繼承。這些概念和 C++ 有關，但課程目標明列的是 Java。','課程目標','學習 Java 程式語言','如果你指定要學 C++，建議先看其他班的課程目標。',[
+ ['課程目標摘錄','學習Java 程式語言'],['第 7 週','objects and classes'],['第 10 週','inheritance and polymorphism']]]]]
+];
+const paths={search:'M17 17l5 5 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0',why:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 12l9-9 M17 2v5h5 M16 12a4 4 0 1 1-4-4',more:'M6 9l6 6 6-6',info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 11v5 M12 7v.5',open:'M6 18L18 6 M6 6h12v12'};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
+const $=id=>document.getElementById(id);
+let idx=0,modern=true;
+examples.forEach(([label],i)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{idx=i;draw()};document.querySelector('nav').append(b)});
+$('before').onclick=()=>{modern=false;draw()};$('after').onclick=()=>{modern=true;draw()};
+function draw(){
+ const [,q,topic,cards]=examples[idx];
+ document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',i===idx));
+ $('before').setAttribute('aria-pressed',!modern);$('after').setAttribute('aria-pressed',modern);
+ $('intent').innerHTML=icon('search')+'<span>'+q+'</span><small>精選兩門比較</small>';
+ $('list').innerHTML=cards.map(([id,rank,lead,desc,when,what,warning,refs])=>{
+  const [name,teacher,credit,day,hours,url]=courses[id];
+  const why=modern?'<p class="lead">'+lead+'</p><p class="desc">'+desc+'</p><div class="where"><b>'+when+'</b>'+what+'</div>':'<p>• 依「'+topic+'」的語意相似度排序</p>';
+  return '<article><div class="row"><span class="rank">#'+rank+'</span><small>課號 '+id+'</small></div><h2>'+name+'</h2><div class="meta"><span>'+teacher+'</span><span>'+credit+' 學分</span><span>週'+'日一二三四五六'[day]+' '+hours.join('、')+'</span></div><section class="why '+(modern?'':'old')+'"><h3>'+(modern?icon('why'):'')+'為什麼推薦這堂？</h3>'+why+'</section>'+
+ (modern&&warning?'<p class="caution">'+icon('info')+warning+'</p>':'')+
+ (modern?'<details><summary><span class="closed">查看課綱原文</span><span class="opened">收起課綱原文</span>'+icon('more')+'</summary>'+refs.map(([k,t])=>'<blockquote><small>'+k+'</small>'+t+'</blockquote>').join('')+'<a target="_blank" rel="noopener noreferrer" href="'+url+'">開啟官方課綱'+icon('open')+'</a></details>':'<a target="_blank" rel="noopener noreferrer" href="'+url+'">開啟官方課綱'+icon('open')+'</a>')+'</article>';
+ }).join('');
+}
+draw();
+</script></body></html>

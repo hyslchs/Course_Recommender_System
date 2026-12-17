@@ -116,7 +116,7 @@ async function flipViewport(desktop: boolean) {
   await act(async () => { for (const listener of [...mediaListeners]) listener(); });
 }
 
-function renderPage() {
+function renderPage(initialEntry = "/explore") {
   const client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity, retry: false, staleTime: Infinity } },
   });
@@ -126,7 +126,7 @@ function renderPage() {
         <LocalDataProvider>
           <SchedulePlanProvider>
             <FeedbackProvider>
-              <MemoryRouter><ExplorePage /></MemoryRouter>
+              <MemoryRouter initialEntries={[initialEntry]}><ExplorePage /></MemoryRouter>
             </FeedbackProvider>
           </SchedulePlanProvider>
         </LocalDataProvider>
@@ -217,6 +217,112 @@ describe("ExplorePage — layout switches at lg", () => {
 });
 
 describe("ExplorePage — complete filter dialog", () => {
+  it("shows quick selections in the draft, discards cancellation and clears both controls on apply", async () => {
+    const user = userEvent.setup();
+    respondWith([course()]);
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /上課星期/ }));
+    await user.click(await screen.findByRole("option", { name: "星期三" }));
+    const open = screen.getByRole("button", { name: /完整篩選條件 · 已套用 1 項/ });
+    await user.click(open);
+    const draft = within(await screen.findByRole("dialog"));
+    expect(draft.getByRole("button", { name: "星期三", pressed: true })).toBeVisible();
+    await user.click(draft.getByRole("button", { name: "清除全部" }));
+    await user.click(draft.getByRole("button", { name: "取消" }));
+    expect(screen.getByText("已套用 1 項條件")).toBeVisible();
+    await user.click(open);
+    const reopened = within(await screen.findByRole("dialog"));
+    await user.click(reopened.getByRole("button", { name: "清除全部" }));
+    await user.click(reopened.getByRole("button", { name: "套用" }));
+    expect(screen.queryByText("已套用 1 項條件")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /上課星期/ })).toHaveTextContent("所有星期");
+  });
+
+  it("returns from favorites to the previous results page with the quick weekday intact", async () => {
+    const user = userEvent.setup();
+    respondWith([course()], 51);
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /上課星期/ }));
+    await user.click(await screen.findByRole("option", { name: "星期三" }));
+    await user.click(await screen.findByRole("button", { name: "第 2 頁" }));
+    expect(await screen.findByText(/第 26–50 筆/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "只看收藏" }));
+    expect(await screen.findByText("還沒有收藏課程")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "只看收藏" }));
+    expect(await screen.findByText(/第 26–50 筆/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /上課星期/ })).toHaveTextContent("星期三");
+  });
+
+  it("opens the favorites link and can switch back to the full catalog", async () => {
+    const user = userEvent.setup();
+    const items = [course(), course({ course_id: "CS102", name_zh: "未收藏的課" })];
+    dbMocks.getAllRecords.mockImplementation(async (store: string) => store === "favorites" ? [{ id: "CS101" }] : []);
+    apiMocks.getCatalog.mockResolvedValue(items);
+    respondWith(items);
+    renderPage("/explore?favorites=1");
+    expect(await screen.findByText("1 門結果")).toBeVisible();
+    expect(screen.queryByText("未收藏的課")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "只看收藏", pressed: true }));
+    expect(await screen.findByText("2 門結果")).toBeVisible();
+  });
+
+  it("explains when all matches conflict and can show alternatives without dropping credits", async () => {
+    const user = userEvent.setup();
+    setViewport(true);
+    const meetings = [{ weekday: 2, sections: ["D5", "D6"], room: null, week_pattern: "A" }];
+    const items = [
+      course({ credits: 2, meetings }),
+      course({ course_id: "CS102", name_zh: "資料結構", credits: 2, meetings }),
+      course({ course_id: "CS103", name_zh: "三學分課", credits: 3 }),
+    ];
+    dbMocks.getAllRecords.mockImplementation(async (store: string) => store === "schedulePlans"
+      ? [{ id: "plan", name: "我的課表", entries: [{ courseId: "CS101" }] }] : []);
+    apiMocks.getFacets.mockResolvedValue({ credits: [{ value: "2", label: "2 學分" }] });
+    apiMocks.getCatalog.mockResolvedValue(items);
+    respondWith(items);
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "完整篩選條件" }));
+    const draft = within(await screen.findByRole("dialog"));
+    await user.click(draft.getByRole("button", { name: "2 學分" }));
+    await user.click(draft.getByRole("switch", { name: "避開衝堂" }));
+    await user.click(draft.getByRole("button", { name: "套用" }));
+    expect(await screen.findByText(/隱藏了 2 門課/)).toHaveTextContent("機器學習概論");
+    await user.click(screen.getByRole("button", { name: "顯示衝堂課程" }));
+    expect(await screen.findByText("2 門結果")).toBeVisible();
+    expect(screen.getByText("已加入課表")).toBeVisible();
+    expect(screen.getByText("資料結構")).toBeVisible();
+    expect(screen.queryByText("三學分課")).not.toBeInTheDocument();
+  });
+
+  it("activates the selected weekday, displays the exact count and clears the last day", async () => {
+    const user = userEvent.setup();
+    const items = [3, 6].map((weekday) => course({
+      course_id: String(weekday), name_zh: weekday === 6 ? "週六班" : "週三班",
+      meetings: [{ weekday, sections: ["D1"], room: null, week_pattern: null }],
+    }));
+    items.push(course({ course_id: "pending", name_zh: "時間待定班", meetings: [] }));
+    apiMocks.getCatalog.mockResolvedValue(items);
+    respondWith(items);
+    renderPage();
+    expect(await screen.findByText("3 門結果")).toBeVisible();
+    const trigger = screen.getByRole("button", { name: "完整篩選條件" });
+    await user.click(trigger);
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "星期六" }));
+    expect(dialog.getByRole("button", { name: "星期六", pressed: true })).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "套用" }));
+    expect(await screen.findByText("2 門結果")).toBeVisible();
+    expect(screen.getByText(/其中 1 門上課星期未定/)).toBeVisible();
+    expect(screen.queryByText("週三班")).not.toBeInTheDocument();
+    expect(screen.getByText("週六班")).toBeVisible();
+    await user.click(trigger);
+    const reopened = within(await screen.findByRole("dialog"));
+    await user.click(reopened.getByRole("button", { name: "星期六" }));
+    await user.click(reopened.getByRole("button", { name: "套用" }));
+    expect(await screen.findByText("3 門結果")).toBeVisible();
+    expect(screen.queryByText(/上課星期未定/)).not.toBeInTheDocument();
+  });
+
   it("saves the draft filters, closes the dialog, and re-renders tagged results", async () => {
     const user = userEvent.setup();
     const items = [
@@ -232,18 +338,18 @@ describe("ExplorePage — complete filter dialog", () => {
     await user.click(trigger);
 
     const dialog = await screen.findByRole("dialog", { name: "完整篩選條件" });
-    for (const group of ["時間與課表", "課程條件", "上課方式", "評量方式"]) {
+    for (const group of ["時間、學分與課表", "課程條件", "上課方式", "評量方式"]) {
       expect(within(dialog).getByRole("button", { name: new RegExp(group) })).toBeInTheDocument();
     }
     expect(within(dialog).getByRole("button", { name: "必修", pressed: false })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "選修", pressed: false })).toBeInTheDocument();
-    expect(dialog.querySelector(".recommend-filter-modal-summary")).toHaveTextContent("0 項條件待保存");
+    expect(dialog.querySelector(".recommend-filter-modal-summary")).toHaveTextContent("已選 0 項條件");
 
     await user.click(within(dialog).getByRole("button", { name: "3 學分", pressed: false }));
-    expect(dialog.querySelector(".recommend-filter-modal-summary")).toHaveTextContent("1 項條件待保存");
+    expect(dialog.querySelector(".recommend-filter-modal-summary")).toHaveTextContent("已選 1 項條件");
     expect(trigger).toHaveTextContent("完整篩選條件");
 
-    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await user.click(within(dialog).getByRole("button", { name: "套用" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "完整篩選條件" })).not.toBeInTheDocument());
     expect(trigger).toHaveFocus();
     const appliedFilters = screen.getByRole("region", { name: "已套用的篩選條件" });

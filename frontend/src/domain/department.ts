@@ -77,6 +77,15 @@ export function departmentNamesMatch(left: string | null | undefined, right: str
 export function sameDepartment(course: CourseSummary, profile?: Profile): boolean {
   if (!profile?.department) return false;
   if (course.department_match?.status === "ambiguous") return false;
+  // Division-specific identifiers stay distinct for enrollment. The scope
+  // "本系" may include another division of the exact same named department.
+  if (course.official_department_type === "department" && profile.official_department_type === "department"
+      && course.department_identity !== profile.department_identity) {
+    const courseName = course.official_department_name_zh?.replace(/(?:碩士|博士)班$/, "");
+    const studentName = profile.official_department_name_zh?.replace(/(?:碩士|博士)班$/, "");
+    if (studentName?.endsWith("學系") && courseName === studentName &&
+        (course.division !== profile.division || course.division === "研究所")) return true;
+  }
   if (course.department_identity && profile.department_identity
     && course.department_identity !== profile.department_identity) return false;
   if (course.department_code && profile.department_code) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type Key } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type Key } from "react";
 import { useNavigate } from "react-router";
 import {
   Button,
@@ -16,6 +16,8 @@ import {
   Select,
   Switch,
 } from "@heroui/react";
+import { BackupImport } from "@/pages/data/BackupImport";
+import { departmentNamesMatch } from "@/domain/department";
 import { getCatalog } from "@/data/api";
 import { useClassGroups, useDepartmentCatalog } from "@/data/queries";
 import { getAllRecords, putRecord } from "@/data/db";
@@ -38,8 +40,7 @@ import { useSchedulePlans } from "@/hooks/useSchedulePlans";
 import { StateAlert, useFeedback } from "@/components/ui";
 import type { CompletedCourse, Course, Profile } from "@/domain/types";
 
-/** The only semester this build ships data for. Was written out four times. */
-const ADMISSION_YEAR = 115;
+import { currentYear, currentTerm, completedCourseIds } from "@/domain/semester";
 const GRADES = [1, 2, 3, 4];
 
 /**
@@ -64,7 +65,7 @@ const BLANK_PROFILE: Profile = {
   department: "",
   classGroup: "",
   grade: 1,
-  admissionYear: ADMISSION_YEAR,
+  admissionYear: currentYear,
   interests: "",
   preferredWeekdays: defaultPreferredWeekdays,
   studyLevel: "undergraduate",
@@ -104,7 +105,7 @@ function matchStoredDepartment(options: DepartmentOption[], value: Profile): Dep
 function toProfile(stored: Profile | undefined, draft: Draft, department: DepartmentOption | undefined): Profile {
   return {
     ...(stored ?? BLANK_PROFILE),
-    admissionYear: ADMISSION_YEAR,
+    admissionYear: stored?.admissionYear ?? currentYear,
     division: draft.division,
     grade: draft.grade,
     classGroup: draft.classGroup,
@@ -142,6 +143,7 @@ export function OnboardingPage() {
    * did every time either dependency changed.
    */
   const [edits, setEdits] = useState<Partial<Draft>>({});
+  const [restored, setRestored] = useState(false);
   const baseline = useMemo<Draft>(() => {
     const source = profile ?? BLANK_PROFILE;
     return {
@@ -168,38 +170,25 @@ export function OnboardingPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
-  const divisionDepartments = useMemo(
-    () => filterDepartmentOptions(departmentOptions, draft.division, ""),
-    [departmentOptions, draft.division],
-  );
-  const departmentSections = useMemo(() => departmentTypeOrder
-    .map((type) => ({ options: divisionDepartments.filter((option) => (option.departmentType ?? "unknown") === type), type }))
-    .filter((section) => section.options.length), [divisionDepartments]);
-
-  /**
-   * `defaultFilter` is per-item and gets the item's `textValue`, so the domain
-   * helper is applied to a one-element list rather than reimplemented here. That
-   * keeps a single definition of "does this query match this department" —
-   * NFKC-ish normalisation, whitespace tokenising, and a haystack of code +
-   * official name + display name + aliases + type label — which is exactly what
-   * `departmentOptions.test.ts` pins down.
-   *
-   * A `textValue` can in principle be shared by two options (same name, same
-   * code, different unit type), hence the many-to-one map and `.some`.
-   */
-  const optionsByTextValue = useMemo(() => {
-    const map = new Map<string, DepartmentOption[]>();
-    for (const option of divisionDepartments) {
-      const text = departmentTextValue(option);
-      map.set(text, [...(map.get(text) ?? []), option]);
+  // Filter before grouping. Letting the combobox clone and filter section
+  // nodes causes React's development profiler to read a throwing childNodes
+  // getter. The input still owns its text; only keystrokes narrow the menu.
+  const [departmentQuery, setDepartmentQuery] = useState("");
+  const departmentSections = useMemo(() => {
+    const query = departmentQuery.trim();
+    const matches = filterDepartmentOptions(departmentOptions, draft.division, query);
+    if (/^[\p{Script=Han}]{2,}$/u.test(query)) {
+      const seen = new Set(matches.map(option => option.key));
+      for (const option of filterDepartmentOptions(departmentOptions, draft.division, "")) {
+        if (!seen.has(option.key) && departmentNamesMatch(query, option.officialName ?? option.value)) {
+          matches.push(option);
+        }
+      }
     }
-    return map;
-  }, [divisionDepartments]);
-  const departmentFilter = useCallback((text: string, inputValue: string) => (
-    (optionsByTextValue.get(text) ?? []).some(
-      (option) => filterDepartmentOptions([option], option.division, inputValue).length === 1,
-    )
-  ), [optionsByTextValue]);
+    return departmentTypeOrder
+      .map(type => ({ id: type, options: matches.filter(option => (option.departmentType ?? "unknown") === type) }))
+      .filter(section => section.options.length);
+  }, [departmentOptions, draft.division, departmentQuery]);
 
   const classGroupsQuery = useClassGroups(selectedDepartment ? {
     department: selectedDepartment.identity ?? selectedDepartment.value,
@@ -237,7 +226,7 @@ export function OnboardingPage() {
         const catalog = await getCatalog();
         const requiredCourses = selectRequiredCourses(catalog, savedProfile);
         const completed = await getAllRecords<CompletedCourse & { id: string }>("completedCourses");
-        const completedIds = new Set(completed.map((item) => item.courseId));
+        const completedIds = completedCourseIds(completed);
         const existingPlan = activePlan ?? plans[0];
         const now = new Date().toISOString();
         const plan = existingPlan ?? {
@@ -250,7 +239,8 @@ export function OnboardingPage() {
         const existingIds = new Set(plan.entries.map((item) => item.courseId));
         const scheduled = coursesInPlan(catalog, plan);
         const existingFixedEntries = plan.fixedEntries ?? [];
-        const applicableFixedEntries = getFixedScheduleEntries(savedProfile);
+        const applicableFixedEntries = requiredCourses.some(c => c.name_zh === "導師時間" && c.meetings.length)
+          ? [] : getFixedScheduleEntries(savedProfile);
         const applicableFixedIds = new Set(applicableFixedEntries.map((entry) => entry.id));
         const retainedFixedEntries = existingFixedEntries.filter((entry) => (
           entry.id !== MENTOR_TIME_ENTRY_ID || applicableFixedIds.has(entry.id)
@@ -302,8 +292,11 @@ export function OnboardingPage() {
         line (15px floor, zero tracking, colour reserved for state).
       */}
       <p className="text-[0.9375rem] font-semibold text-muted">只存在這台裝置</p>
-      <h1>先設定你的基本資料</h1>
-      <p className="lead">一般推薦所需的系級與修課紀錄只保存在這個瀏覽器，不會建立帳號。</p>
+      <h1>{restored && profile ? "已還原你的基本資料" : "先設定你的基本資料"}</h1>
+      {!profile && <p className="lead">設定後就能直接打字找課，例如「我想學剪輯短片，不要星期五的課」。</p>}
+      <p className="muted">系級與修課紀錄只保存在這個瀏覽器，不會建立帳號。</p>
+
+      <BackupImport onboarding disabled={saving} onRestored={() => { setRestored(true); setEdits({}); setSaveError(""); }} />
 
       {departmentCatalogError
         ? (
@@ -329,7 +322,7 @@ export function OnboardingPage() {
       */}
       <Form
         aria-busy={saving}
-        className="mt-8 w-full rounded-(--radius) border border-border-strong bg-surface p-5 sm:p-6"
+        className="mt-4 w-full rounded-(--radius) border border-border-strong bg-surface p-5 sm:p-6"
         validationBehavior="native"
         onSubmit={save}
       >
@@ -373,20 +366,11 @@ export function OnboardingPage() {
               <Description>部別與系所選項依輔大官方課程大綱查詢系統。</Description>
             </Select>
 
-            {/*
-              A true ARIA combobox — an editable input plus a listbox — not the
-              select-with-a-search-field that HeroUI calls `Autocomplete`.
-              Students type 「圖資」 /「資工」 /「10」 straight into the field.
-              `items` is deliberately NOT passed: React Aria disables both
-              `defaultFilter` and its show-all-on-focus behaviour when the
-              collection is controlled (`useComboBoxState` lines 103 and 129),
-              and show-all-on-focus is precisely what removes the old
-              `departmentInput` / `departmentSearchTerm` mirror-and-unmirror pair.
-            */}
             <ComboBox
               allowsCustomValue={false}
               allowsEmptyCollection
-              defaultFilter={departmentFilter}
+              items={departmentSections}
+              onOpenChange={(open) => { if (!open) setDepartmentQuery(""); }}
               formValue="key"
               fullWidth
               isDisabled={!departmentCatalog}
@@ -398,17 +382,8 @@ export function OnboardingPage() {
             >
               <Label>主修系所／學位學程</Label>
               <ComboBox.InputGroup>
-                {/*
-                  The old copy promised 「例如：圖資、資工、10」. Measured against
-                  the real 115 catalog, 圖資 and 資工 both return zero: this page
-                  calls `buildDepartmentOptions([], catalog)` with no course rows,
-                  so the only alias an option carries is the catalog's own
-                  `label` (「10-圖書資訊學系」), and `filterDepartmentOptions`
-                  matches contiguous substrings — 圖資 skips 書, 資工 skips 訊.
-                  That was equally untrue before this migration; the filter is
-                  reused verbatim, so only the promise is corrected here.
-                */}
-                <Input className="min-h-11" placeholder="輸入系名或代碼，例如：資訊、護理、10" />
+                <Input className="min-h-11" placeholder="輸入系名、簡稱或代碼"
+                  onInput={(event) => setDepartmentQuery(event.currentTarget.value)} />
                 <ComboBox.Trigger />
               </ComboBox.InputGroup>
               {/*
@@ -432,12 +407,12 @@ export function OnboardingPage() {
                 <ListBox
                   aria-label="主修系所／學位學程"
                   renderEmptyState={() => (
-                    <p className="px-3 py-4 text-sm text-muted">找不到符合的主修系所。</p>
+                    <p className="px-3 py-4 text-sm text-muted">找不到符合的主修系所，請確認部別或改用正式系名。</p>
                   )}
                 >
                   {departmentSections.map((section) => (
-                    <ListBox.Section key={section.type}>
-                      <Header>{getDepartmentTypeLabel(section.type)}</Header>
+                    <ListBox.Section key={section.id}>
+                      <Header>{getDepartmentTypeLabel(section.id)}</Header>
                       {section.options.map((option) => (
                         <ListBox.Item key={option.key} id={option.key} textValue={departmentTextValue(option)}>
                           <div className="flex min-w-0 flex-col">
@@ -457,7 +432,7 @@ export function OnboardingPage() {
                   // what the input cannot: division, unit type and — the one that
                   // actually catches mistakes — the 一般／在職／學士後 track.
                   ? `代碼 ${departmentDetail(selectedDepartment)}。儲存前請確認這是正確的部別及一般／在職／學士後身分。`
-                  : "點開清單，或輸入正式名稱的任一段或系所代碼搜尋；只列出正式主修單位。"}
+                  : "可輸入「資工」或「企管」等簡稱，再從清單選擇正式系名。"}
               </Description>
               <FieldError>請從清單中選擇一個正式的主修系所。</FieldError>
             </ComboBox>
@@ -466,7 +441,8 @@ export function OnboardingPage() {
               fullWidth
               isRequired={classGroupOptions.length > 0}
               name="classGroup"
-              placeholder={classGroupOptions.length ? "請選擇班別" : "不分班／未指定"}
+              isDisabled={!selectedDepartment || !classGroupOptions.length}
+              placeholder={!selectedDepartment ? "請先選擇主修系所" : classGroupsQuery.isPending ? "正在確認班別…" : classGroupOptions.length ? "請選擇班別" : "不分班／未指定"}
               selectedKey={draft.classGroup || null}
               onSelectionChange={(key) => update({ classGroup: key === null ? "" : String(key) })}
             >
@@ -486,7 +462,7 @@ export function OnboardingPage() {
                 </ListBox>
               </Select.Popover>
               <Description>
-                {classGroupError
+                {!selectedDepartment ? "選好系所後，會依系所與年級確認是否分班。" : classGroupError
                   ? "班別選項暫時無法載入，可以先略過。"
                   : selectedDepartment && classGroupsQuery.isPending
                     ? "正在載入班別選項…"
@@ -543,7 +519,7 @@ export function OnboardingPage() {
                 <Label>儲存後自動將本系／共同必修加入「{activePlan?.name ?? "我的課表"}」</Label>
               </Switch.Content>
               <Description>
-                只會加入目前 {ADMISSION_YEAR}-1 課程資料中符合部別、年級與班別的課程；英文、國文等共同課程仍須依學校分發或免修結果確認。
+                只會加入 {currentTerm} 符合部別、年級與班別的課程。英文、國文等共同課程仍須依學校分發或免修結果確認。
               </Description>
             </Switch>
 
@@ -565,7 +541,7 @@ export function OnboardingPage() {
           </Fieldset.Group>
 
           <Fieldset.Actions>
-            <Button className="w-full min-h-11 sm:w-auto" isDisabled={!departmentCatalog || !localDataWritable} isPending={saving} type="submit">
+            <Button className="w-full min-h-11 sm:w-auto" isDisabled={!departmentCatalog || !localDataWritable || Boolean(selectedDepartment && classGroupsQuery.isPending)} isPending={saving} type="submit">
               {saving ? "儲存中…" : "儲存並前往推薦"}
             </Button>
           </Fieldset.Actions>

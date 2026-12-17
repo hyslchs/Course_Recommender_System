@@ -4,16 +4,9 @@ const dbMocks = vi.hoisted(() => ({
   getRecord: vi.fn(),
   putRecord: vi.fn(),
 }));
-const hydrateMock = vi.hoisted(() => vi.fn(() => ({
-  documents: new Map(),
-  documentFrequency: new Map(),
-  averageFieldLength: { title: 0, objective: 0, weekly_progress: 0, prerequisite: 0, materials: 0, skills: 0 },
-  documentCount: 1,
-})));
 const trackMock = vi.hoisted(() => vi.fn());
 
 vi.mock("./db", () => dbMocks);
-vi.mock("@/domain/search", () => ({ hydrateSearchIndex: hydrateMock }));
 vi.mock("@/analytics/client", () => ({
   setAnalyticsInstrumentationV3: vi.fn(),
   setAnalyticsProvenance: vi.fn(),
@@ -36,7 +29,6 @@ const summary = {
   course_count: 1,
   course_ids: ["C1"],
   courses: [{ course_id: "C1" }],
-  search_index: {},
 };
 const embeddingIndex = { course_ids: ["C1"], dimension: 2 };
 
@@ -91,13 +83,13 @@ describe("recommendation asset loading", () => {
     await prefetched;
 
     expect(api.getRecommendationAssetState()).toBe("prefetched");
-    expect(hydrateMock).toHaveBeenCalledTimes(1);
+    expect(await api.preloadRecommendationAssets("search")).not.toHaveProperty("searchIndex");
     expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/catalog/manifest"))).toHaveLength(1);
-    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/catalog/summary"))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/catalog/summary?include_search_index=false"))).toHaveLength(1);
     expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/embeddings/data"))).toHaveLength(1);
   });
 
-  it("uses cached assets without rehydrating the search index twice", async () => {
+  it("uses cached course metadata and vectors without a lexical index", async () => {
     const api = await loadApi();
     dbMocks.getRecord.mockImplementation(async (_store: string, id: string) => (
       id.startsWith("catalog_summary")
@@ -118,7 +110,7 @@ describe("recommendation asset loading", () => {
     await second;
 
     expect(api.getRecommendationAssetState()).toBe("indexed_db");
-    expect(hydrateMock).toHaveBeenCalledTimes(1);
+    expect(await api.preloadRecommendationAssets("search")).not.toHaveProperty("searchIndex");
     expect(dbMocks.putRecord).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/embeddings/data"))).toHaveLength(0);
   });

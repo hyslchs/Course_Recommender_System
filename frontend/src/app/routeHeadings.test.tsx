@@ -68,7 +68,6 @@ describe("route heading contract", () => {
     apiMocks.getFeatures.mockResolvedValue({ compound_query_enabled: false, query_analysis_version: "deterministic-v1", analytics_instrumentation_v3: false });
     apiMocks.preloadRecommendationAssets.mockResolvedValue({
       catalog: [], courseIds: [], vectors: new Float32Array(), dimension: 1,
-      searchIndex: { documents: new Map(), documentFrequency: new Map(), averageFieldLength: { title: 0, objective: 0, weekly_progress: 0, prerequisite: 0, materials: 0, skills: 0 }, documentCount: 0 },
       manifest: {},
     });
   });
@@ -76,7 +75,7 @@ describe("route heading contract", () => {
 
   it.each([
     ["/onboarding", "先設定你的基本資料"],
-    ["/recommend", "找到真正適合你的下一門課"],
+    ["/recommend", "這學期想上什麼課？"],
     ["/explore", "探索課程"],
     ["/schedule", "我的課表"],
     ["/data", "資料管理"],
@@ -108,9 +107,13 @@ describe("route heading contract", () => {
   });
 
   it("moves focus to the route heading after a lazy route resolves", async () => {
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+    scroll.mockClear();
     mountRoute("/explore");
     await waitFor(() => expect(headings()).toHaveLength(1));
     await waitFor(() => expect(headings()[0]).toHaveFocus());
+    expect(scroll.mock.contexts).toContain(document.getElementById("main-content"));
+    expect(scroll.mock.contexts).not.toContain(headings()[0]);
   });
 
   // /schedule renders its heading, drops it for a loading panel while it fetches

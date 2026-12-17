@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 pipeline = [
+  "truststore>=0.10",
   "httpx>=0.27",
   "pandas>=2.0",
   "pyarrow>=15.0",

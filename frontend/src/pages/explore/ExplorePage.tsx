@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
 import {
   Button,
   ComboBox,
@@ -13,29 +13,30 @@ import {
   TagGroup,
   type SortDescriptor,
 } from "@heroui/react";
-import { FunnelSimple } from "@phosphor-icons/react";
-import { useCatalog, useCourses, useCoursesByIds, useFacets } from "@/data/queries";
+import { FunnelSimple, Heart } from "@phosphor-icons/react";
+import { useSearchParams } from "react-router";
+import { useExploreReturn, useRememberExploreView } from "./useExploreReturn";
+import "./ExplorePage.css";
+import { useCatalog, useCourses, useFacets } from "@/data/queries";
 import { newInteractionId, track } from "@/analytics/client";
 import { changedFilters } from "@/analytics/filters";
 import { SearchSurface, useSearchResultImpression, useStableSearchSurface } from "@/analytics/search";
 import { nextSearchStep, type SearchFlowState } from "@/analytics/searchFlow";
 import { getHighCreditOptions } from "@/domain/creditFilter";
-import { courseConflicts, evaluateEligibility, meetingsConflict } from "@/domain/eligibility";
+import { evaluateEligibility, meetingsConflict } from "@/domain/eligibility";
 import { matchesAdvancedCourseFilters, matchesRequiredElectiveFilters } from "@/domain/courseFilters";
 import { filterDepartmentOptions, type DepartmentOption } from "@/domain/departmentOptions";
 import { classifyRecommendationCategory, matchesTimeOfDayFilter } from "@/domain/recommendation";
-import { weekdayLabels } from "@/domain/schedule";
-import { coursesInPlan, meetingsInPlan } from "@/domain/scheduleUtils";
+import { formatMeetingsWithTime, weekdayLabels } from "@/domain/schedule";
+import { meetingsInPlan } from "@/domain/scheduleUtils";
 import { useLocalRecords, useProfile } from "@/hooks/localData";
 import { useSchedulePlans } from "@/hooks/useSchedulePlans";
 import { CourseCard } from "@/components/CourseCard";
-import { NumberTicker } from "@/components/motion/NumberTicker";
 import { EmptyState, LoadingSkeleton, Modal, StateAlert } from "@/components/ui";
 import { FilterPanel, type FacetOption } from "@/pages/recommend/FilterPanel";
 import {
   activeFilterCount,
   appliedFilterTags,
-  clearFilters,
   createFilters,
   removeAppliedFilters,
   type RecommendFilters,
@@ -118,22 +119,11 @@ function courseSearchText(course: Course): string {
   ].filter(Boolean).join(" ").toLocaleLowerCase("zh-Hant");
 }
 
-function matchesExploreQuery(course: Course, query: string, department: string | null, weekday: string | null): boolean {
-  const normalizedQuery = query.trim().toLocaleLowerCase("zh-Hant");
-  if (normalizedQuery && !courseSearchText(course).includes(normalizedQuery)) return false;
-  const courseDepartment = course.department_identity || course.department;
-  if (department && courseDepartment !== department) return false;
-  const weekdayNumber = Number(weekday);
-  if (weekdayNumber && !course.meetings.some((meeting) => meeting.weekday === weekdayNumber)) return false;
-  return true;
-}
-
 function matchesExploreFilters(
   course: Course,
   filters: RecommendFilters,
   profile: Profile | undefined,
-  scheduledCourses: Course[],
-  scheduledMeetings: Course["meetings"],
+  containsDay: boolean,
 ): boolean {
   const broadTime = filters.classTime.mode === "broad"
     ? filters.classTime.value
@@ -142,12 +132,13 @@ function matchesExploreFilters(
 
   const knownMeetings = course.meetings.filter((meeting) => meeting.weekday !== null);
   if (!filters.showOtherWeekdays && filters.preferredWeekdays.length > 0) {
-    if (!knownMeetings.length && filters.includeUnknownSchedule !== true) return false;
-    if (knownMeetings.some((meeting) => !filters.preferredWeekdays.includes(meeting.weekday!))) return false;
+    if (containsDay) {
+      if (!knownMeetings.some((meeting) => meeting.weekday === filters.preferredWeekdays[0])) return false;
+    } else {
+      if (!knownMeetings.length && filters.includeUnknownSchedule !== true) return false;
+      if (knownMeetings.some((meeting) => !filters.preferredWeekdays.includes(meeting.weekday!))) return false;
+    }
   }
-  if (filters.includeScheduleInfo
-    && (courseConflicts(course, scheduledCourses).conflict
-      || meetingsConflict(course.meetings, scheduledMeetings).conflict)) return false;
   if (!matchesAdvancedCourseFilters(course, filters)) return false;
   if (filters.creditFilters.length > 0 && (course.credits === null || !filters.creditFilters.includes(course.credits))) return false;
   if (filters.courseTagFilters.length > 0 && !(course.course_tags ?? []).some((tag) => filters.courseTagFilters.includes(tag.code))) return false;
@@ -169,29 +160,32 @@ export function ExplorePage() {
   const isDesktop = useIsDesktop();
   const { announcement, regionRef } = useLayoutSwitchFocus(isDesktop);
 
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [department, setDepartment] = useState<string | null>(null);
-  const [weekday, setWeekday] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [filters, setFilters] = useState<RecommendFilters>(createExploreFilters);
+  const [params, setParams] = useSearchParams();
+  const favoritesOnly = params.get("favorites") === "1";
+  const favorites = useLocalRecords<{ id: string }>("favorites");
+  const favoriteIds = useMemo(() => new Set(favorites.map(item => item.id)), [favorites]);
+  const memory = useExploreReturn(favoritesOnly);
+  const [query, setQuery] = useState(memory.initial?.query ?? "");
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
+  const [page, setPage] = useState(memory.initial?.page ?? 1);
+  const [filters, setFilters] = useState<RecommendFilters>(() => memory.initial?.filters ?? createExploreFilters());
+  // The quick selector requires a known meeting on that day. The full picker
+  // restricts all known meetings to the selected set and also admits TBD courses.
+  const [containsDay, setContainsDay] = useState(memory.initial?.containsDay ?? false);
+  const weekday = !filters.showOtherWeekdays && filters.preferredWeekdays.length === 1
+    ? String(filters.preferredWeekdays[0]) : null;
+  const department = filters.departmentIdentities.length === 1 ? filters.departmentIdentities[0] : null;
   const [draftFilters, setDraftFilters] = useState<RecommendFilters>(createExploreFilters);
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   const fullFilterReturnFocus = useRef<HTMLButtonElement | null>(null);
   const filterCount = activeFilterCount(filters);
-  const catalogQuery = useCatalog(filterCount > 0);
-  const scheduledCourseIds = useMemo(
-    () => [...new Set(activePlan?.entries.map((entry) => entry.courseId) ?? [])],
-    [activePlan],
-  );
-  const scheduledCoursesQuery = useCoursesByIds(scheduledCourseIds);
-  const scheduledCourses = useMemo(
-    () => coursesInPlan(scheduledCoursesQuery.data ?? [], activePlan),
-    [activePlan, scheduledCoursesQuery.data],
-  );
+  // Let the paged endpoint handle simple queries. The full local catalogue also
+  // resolves the active plan, including manual time overrides, in the same render.
+  const useLocalResults = favoritesOnly || filterCount > Number(!!weekday && containsDay) + Number(!!department);
+  const catalogQuery = useCatalog(useLocalResults);
   const scheduledMeetings = useMemo(
-    () => meetingsInPlan(scheduledCoursesQuery.data ?? [], activePlan),
-    [activePlan, scheduledCoursesQuery.data],
+    () => meetingsInPlan(catalogQuery.data ?? [], activePlan),
+    [activePlan, catalogQuery.data],
   );
   /*
     Owned here, not in `CourseTable`, because `CourseTable` does not survive the
@@ -202,7 +196,7 @@ export function ExplorePage() {
     a different set of 25 rows, and silently reverting to server order on every
     keystroke would be the same disappearance in a different costume.
   */
-  const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>();
+  const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor | undefined>(memory.initial?.sortDescriptor);
 
   /*
     300ms after the last keystroke, and back to page 1 because the old page's
@@ -293,7 +287,7 @@ export function ExplorePage() {
     )
   ), [optionsByTextValue]);
 
-  const coursesQuery = useCourses({
+  const coursesQuery = useCourses(useLocalResults ? null : {
     q: debouncedQuery,
     department: department ?? "",
     weekday: weekday ?? "",
@@ -303,31 +297,49 @@ export function ExplorePage() {
   const serverCourses = useMemo(() => coursesQuery.data?.items ?? [], [coursesQuery.data]);
   const serverTotal = coursesQuery.data?.total ?? 0;
   const serverTotalPages = Math.max(1, coursesQuery.data?.total_pages ?? 1);
-  const fullFilterLoading = filterCount > 0 && catalogQuery.isPending;
-  const fullFilterError = filterCount > 0 && catalogQuery.error
-    ? (catalogQuery.error as Error).message
-    : "";
-  const filteredCatalog = useMemo(() => {
-    if (!catalogQuery.data) return [];
-    return catalogQuery.data.filter((course) => (
-      matchesExploreQuery(course, debouncedQuery, department, weekday)
-      && matchesExploreFilters(course, filters, profile, scheduledCourses, scheduledMeetings)
-    ));
-  }, [catalogQuery.data, debouncedQuery, department, filters, profile, scheduledCourses, scheduledMeetings, weekday]);
+  const fullFilterLoading = useLocalResults && catalogQuery.isPending;
+  const fullFilterError = useLocalResults && catalogQuery.error ? catalogQuery.error.message : "";
+  const { filteredCatalog, hiddenConflicts, occupied } = useMemo(() => {
+    const filteredCatalog: Course[] = [];
+    let hiddenConflicts = 0;
+    let occupied: Course | undefined;
+    if (useLocalResults && catalogQuery.data) {
+      const keyword = debouncedQuery.trim().toLocaleLowerCase("zh-Hant");
+      const scheduled = new Set(activePlan?.entries.map(entry => entry.courseId));
+      for (const course of catalogQuery.data) {
+        if (favoritesOnly && !favoriteIds.has(course.course_id)) continue;
+        if (keyword && !courseSearchText(course).includes(keyword)) continue;
+        if (!matchesExploreFilters(course, filters, profile, containsDay)) continue;
+        if (filters.includeScheduleInfo && meetingsConflict(course.meetings, scheduledMeetings).conflict) {
+          hiddenConflicts++;
+          if (scheduled.has(course.course_id)) occupied = course;
+        } else {
+          filteredCatalog.push(course);
+        }
+      }
+    }
+    return { filteredCatalog, hiddenConflicts, occupied };
+  }, [activePlan, catalogQuery.data, containsDay, debouncedQuery, favoriteIds, favoritesOnly, filters, profile, scheduledMeetings, useLocalResults]);
+  const total = useLocalResults ? filteredCatalog.length : serverTotal;
+  const totalPages = useLocalResults ? Math.max(1, Math.ceil(total / PAGE_SIZE)) : serverTotalPages;
+  const resultPage = useLocalResults ? Math.min(page, totalPages) : page;
+  useEffect(() => {
+    if (!fullFilterLoading && !fullFilterError && page !== resultPage) setPage(resultPage);
+  }, [fullFilterLoading, fullFilterError, page, resultPage]);
   const courses = useMemo(
-    () => filterCount > 0
-      ? filteredCatalog.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+    () => useLocalResults
+      ? filteredCatalog.slice((resultPage - 1) * PAGE_SIZE, resultPage * PAGE_SIZE)
       : serverCourses,
-    [filterCount, filteredCatalog, page, serverCourses],
+    [useLocalResults, filteredCatalog, resultPage, serverCourses],
   );
-  const total = filterCount > 0 ? filteredCatalog.length : serverTotal;
-  const totalPages = filterCount > 0
-    ? Math.max(1, Math.ceil(filteredCatalog.length / PAGE_SIZE))
-    : serverTotalPages;
-  const error = coursesQuery.error ? (coursesQuery.error as Error).message : "";
+  const unknownWeekdays = useMemo(() => {
+    if (filters.showOtherWeekdays) return 0;
+    return filteredCatalog.filter((course) => course.meetings.every((meeting) => meeting.weekday === null)).length;
+  }, [filteredCatalog, filters.showOtherWeekdays]);
+  const error = !useLocalResults && coursesQuery.error ? coursesQuery.error.message : "";
   const resultSetKey = useMemo(
-    () => JSON.stringify({ query: debouncedQuery, department, weekday, page, filters }),
-    [debouncedQuery, department, filters, page, weekday],
+    () => JSON.stringify({ query: debouncedQuery, containsDay, favoritesOnly, page, filters }),
+    [debouncedQuery, containsDay, favoritesOnly, filters, page],
   );
   const resultSetKeyRef = useRef("");
   const resultSetStartedAt = useRef(performance.now());
@@ -365,7 +377,10 @@ export function ExplorePage() {
   */
   const searchFlow = useRef<SearchFlowState>(undefined);
   const pendingSearch = useRef<PendingKeywordSearch>(undefined);
+  const previousKeyword = useRef(debouncedQuery);
   useEffect(() => {
+    if (debouncedQuery === previousKeyword.current) return;
+    previousKeyword.current = debouncedQuery;
     const settled = debouncedQuery.trim();
     if (!settled) { pendingSearch.current = undefined; return; }
     const flow = nextSearchStep(searchFlow.current, Date.now());
@@ -387,7 +402,7 @@ export function ExplorePage() {
       }
       return;
     }
-    const ready = filterCount > 0
+    const ready = useLocalResults
       ? !fullFilterLoading && !fullFilterError
       : Boolean(coursesData) && !isFetching && !isPending;
     if (!ready || resultSetKeyRef.current === resultSetKey) return;
@@ -416,9 +431,12 @@ export function ExplorePage() {
       if (pending.flow.refinementIndex && pending.flow.refinementIndex > 0) track("search_refined", { refinement_index: pending.flow.refinementIndex }, { interactionId: pending.flow.flowId });
     }
     setResultSet({ interactionId, readyAt: performance.now() });
-  }, [coursesData, coursesError, filterCount, fullFilterError, fullFilterLoading, isFetching, isPending, resultSet, resultSetKey, total]);
+  }, [coursesData, coursesError, useLocalResults, fullFilterError, fullFilterLoading, isFetching, isPending, resultSet, resultSetKey, total]);
 
-  const selectPage = (value: number) => setPage(Math.min(Math.max(1, value), totalPages));
+  const selectPage = (value: number) => {
+    setPage(Math.min(Math.max(1, value), totalPages));
+    regionRef.current?.scrollIntoView?.({ block: "start", behavior: "instant" });
+  };
   const fullFilterLabel = filterCount
     ? "完整篩選條件 · 已套用 " + filterCount + " 項"
     : "完整篩選條件";
@@ -447,25 +465,58 @@ export function ExplorePage() {
         });
       }
     }
+    if (draftFilters.showOtherWeekdays || draftFilters.preferredWeekdays.length !== 1
+      || String(draftFilters.preferredWeekdays[0]) !== weekday) setContainsDay(false);
     setFilters(draftFilters);
     setPage(1);
     setFilterDialogOpen(false);
     if (target?.isConnected) target.focus();
   };
   const updateAppliedFilters = (next: RecommendFilters) => {
+    if (next.showOtherWeekdays) {
+      setContainsDay(false);
+      if (next.preferredWeekdays.length) next = { ...next, preferredWeekdays: [] };
+    }
     setFilters(next);
     setDraftFilters(next);
     setPage(1);
   };
   const clearExploreFilters = () => {
     track("feature_clicked", { feature: "clear_filters" });
-    const next = clearFilters(filters);
-    setQuery(""); setDebouncedQuery(""); setDepartment(null); setWeekday(null); setFilters(next); setDraftFilters(next); setPage(1);
+    setQuery("");
+    setDebouncedQuery("");
+    updateAppliedFilters(createExploreFilters());
+  };
+  // React Router changes the URL in a transition. Update the page and filters
+  // together with it, so the outgoing snapshot still has the old page number.
+  const toggleFavorites = () => startTransition(() => {
+    const next = new URLSearchParams(params);
+    if (favoritesOnly) next.delete("favorites");
+    else next.set("favorites", "1");
+    setParams(next, { replace: true });
+    const previous = favoritesOnly && memory.previousSearch();
+    if (previous) {
+      settledQuery.current = previous.query;
+      setQuery(previous.query);
+      setDebouncedQuery(previous.query);
+      setFilters(previous.filters);
+      setContainsDay(previous.containsDay);
+      setSortDescriptor(previous.sortDescriptor);
+      memory.toRestore.current = previous.y;
+    }
+    setPage(previous ? previous.page : 1);
+  });
+  const showConflicts = () => {
+    track("filter_used", { filter: "conflict_filter", value: "off" });
+    track("schedule_conflict_action", { action: "disable_conflict_filter" });
+    updateAppliedFilters({ ...filters, includeScheduleInfo: false });
   };
 
   const firstItem = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const lastItem = Math.min(page * PAGE_SIZE, total);
-  const showResults = !coursesQuery.isPending && !error && !fullFilterLoading && !fullFilterError;
+  const loading = useLocalResults ? fullFilterLoading : coursesQuery.isPending;
+  const showResults = !loading && !error && !fullFilterError;
+  useRememberExploreView(memory, { query, filters, containsDay, page, sortDescriptor }, showResults && !isFetching);
   const showEmpty = showResults && !courses.length && !coursesQuery.isFetching;
 
   return (
@@ -477,14 +528,21 @@ export function ExplorePage() {
             class is 12.5px with `letter-spacing:.13em` and a hard-coded green,
             all three of which plan §4.4 rules out for a CJK line.
           */}
-          <p className="text-[0.9375rem] font-semibold text-muted">探索全部課程</p>
+          <p className="text-[0.9375rem] font-semibold text-muted">{favoritesOnly ? "本學期收藏課程" : "探索全部課程"}</p>
           <h1>探索課程</h1>
         </div>
-        {/* One of the two places §4.6 allows a ticker: a total that settles
-            after a fetch, not a live filter count that would re-run on every
-            keystroke. */}
         <div className="explore-heading-actions">
-          <strong><NumberTicker value={total} /> 門結果</strong>
+          <strong>{loading ? "查詢中…" :
+            error || fullFilterError ? "無法取得門數" : `${total.toLocaleString("zh-TW")} 門結果`}</strong>
+          <Button
+            aria-pressed={favoritesOnly}
+            className="explore-favorites min-h-11"
+            variant="secondary"
+            onPress={toggleFavorites}
+          >
+            <Heart aria-hidden="true" weight={favoritesOnly ? "fill" : "regular"} />
+            只看收藏
+          </Button>
           <Button
             aria-expanded={filterDialogOpen}
             aria-haspopup="dialog"
@@ -542,13 +600,12 @@ export function ExplorePage() {
             // The filter's *name* only. Which department was picked is an open
             // set and is not recorded — see `analytics/filters.ts`.
             track("filter_used", { filter: "department" });
-            setDepartment(key === null ? null : String(key));
-            setPage(1);
+            updateAppliedFilters({ ...filters, departmentIdentities: key === null ? [] : [String(key)] });
           }}
         >
           <Label>開課系所</Label>
           <ComboBox.InputGroup>
-            <Input className="min-h-11" placeholder="所有系所" />
+            <Input className="min-h-11" placeholder={filters.departmentIdentities.length > 1 ? `已選 ${filters.departmentIdentities.length} 個系所` : "所有系所"} />
             {/* Measured 24x44 at 375px. It is the only way to see the full list
                 without typing, so it gets the §5.3 floor on both axes. */}
             <ComboBox.Trigger className="min-h-11 min-w-11" />
@@ -574,13 +631,15 @@ export function ExplorePage() {
           className="min-w-0"
           fullWidth
           name="weekday"
-          placeholder="所有星期"
+          placeholder={filters.showOtherWeekdays ? "所有星期" :
+            `星期${filters.preferredWeekdays.map((day) => weekdayLabels[day - 1]).join("、")}（完整篩選）`}
           selectedKey={weekday}
           onSelectionChange={(key) => {
             const token = key === null ? undefined : WEEKDAY_TOKENS[Number(key) - 1];
             track("filter_used", token ? { filter: "weekday", value: token } : { filter: "weekday" });
-            setWeekday(key === null ? null : String(key));
-            setPage(1);
+            const all = key === null || key === "all";
+            setContainsDay(!all);
+            updateAppliedFilters({ ...filters, showOtherWeekdays: all, preferredWeekdays: all ? [] : [Number(key)] });
           }}
         >
           <Label>上課星期</Label>
@@ -590,6 +649,7 @@ export function ExplorePage() {
           </Select.Trigger>
           <Select.Popover>
             <ListBox aria-label="上課星期">
+              <ListBox.Item id="all" textValue="所有星期">所有星期<ListBox.ItemIndicator /></ListBox.Item>
               {weekdayLabels.map((label, index) => (
                 <ListBox.Item key={label} id={String(index + 1)} textValue={`星期${label}`}>
                   星期{label}
@@ -601,7 +661,7 @@ export function ExplorePage() {
         </Select>
       </div>
 
-      {(coursesQuery.isPending || fullFilterLoading) && (isDesktop
+      {loading && (isDesktop
         ? <CourseTableSkeleton label={fullFilterLoading ? "正在套用篩選條件" : "正在載入課程"} />
         : <LoadingSkeleton count={4} label={fullFilterLoading ? "正在套用篩選條件" : "正在載入課程"} variant="card-grid" />)}
 
@@ -623,18 +683,6 @@ export function ExplorePage() {
         >
           {fullFilterError}
         </StateAlert>
-      )}
-
-      {showEmpty && (
-        <EmptyState
-          action="清除篩選"
-          body="請嘗試較短的關鍵字，或清除目前篩選。"
-          headingLevel={2}
-          live
-          title="找不到符合條件的課程"
-          variant="over-filtered"
-          onAction={clearExploreFilters}
-        />
       )}
 
       {/*
@@ -666,14 +714,42 @@ export function ExplorePage() {
             </TagGroup.List>
           </TagGroup>
           <div className="applied-filter-actions">
-            <Button className="min-h-11" variant="tertiary" onPress={() => updateAppliedFilters(clearFilters(filters))}>
+            <Button className="min-h-11" variant="tertiary" onPress={clearExploreFilters}>
               清除全部
             </Button>
           </div>
         </section>
       )}
 
-      {showResults && (
+      {showEmpty && hiddenConflicts > 0 && (
+        <section className="explore-no-match" aria-live="polite">
+          <h2>符合條件的課程都和目前課表衝堂</h2>
+          <p>
+            {occupied && <>課表已有「{occupied.name_zh}」，上課時間為{formatMeetingsWithTime(occupied)}。<br /></>}
+            「避開衝堂」隱藏了 {hiddenConflicts.toLocaleString("zh-TW")} 門課。你可以保留其他條件，查看同時段的備選課程。
+          </p>
+          <Button className="min-h-11" onPress={showConflicts}>顯示衝堂課程</Button>
+        </section>
+      )}
+      {showEmpty && !hiddenConflicts && (
+        <EmptyState
+          action={favoritesOnly && !favoriteIds.size ? "瀏覽全部課程" : "清除篩選"}
+          body={favoritesOnly && !favoriteIds.size ? "點課程旁的愛心，就能回到這裡比較。" :
+            debouncedQuery ? "請嘗試較短的關鍵字，或清除目前篩選。" : "試著移除上方的條件，或換個上課時間。"}
+          headingLevel={2}
+          live
+          title={favoritesOnly ? favoriteIds.size ? "找不到符合條件的收藏課程" : "還沒有收藏課程" : "找不到符合條件的課程"}
+          variant="over-filtered"
+          onAction={favoritesOnly && !favoriteIds.size ? toggleFavorites : clearExploreFilters}
+        />
+      )}
+      {showResults && unknownWeekdays > 0 && (
+        <p className="mb-4 text-sm" role="status">
+          共 {total.toLocaleString("zh-TW")} 門，其中 {unknownWeekdays.toLocaleString("zh-TW")} 門上課星期未定。若只想看已確定在某天上課的課程，請在上方「上課星期」單選一天。
+        </p>
+      )}
+
+      {showResults && !showEmpty && (
         /*
           `tabIndex={-1}` so `useLayoutSwitchFocus` has somewhere to put focus
           when the breakpoint takes the focused widget away, and `role="region"`
@@ -770,27 +846,30 @@ export function ExplorePage() {
       )}
 
       <Modal
-        className="recommend-filter-modal"
+        className="recommend-filter-modal explore-dialog"
         closeLabel="關閉完整篩選"
         open={filterDialogOpen}
         title="完整篩選條件"
         onClose={closeFullFilters}
       >
-        <div className="explore-filter-modal-actions">
-          <Button className="min-h-11" onPress={saveFullFilters}>保存</Button>
-        </div>
         <div className="recommend-filter-modal-summary">
-          <span><strong>{draftFilterCount}</strong> 項條件待保存</span>
-          <Button
-            className="min-h-11"
-            isDisabled={draftFilterCount === 0}
-            size="sm"
-            variant="tertiary"
-            onPress={() => setDraftFilters(clearFilters(draftFilters))}
-          >
-            清除全部
-          </Button>
+          <span>已選 <strong>{draftFilterCount}</strong> 項條件</span>
+          <div className="explore-filter-modal-actions">
+            <Button className="min-h-11" isDisabled={draftFilterCount === 0} size="sm" variant="tertiary"
+              onPress={() => setDraftFilters(createExploreFilters())}>
+              清除全部
+            </Button>
+            <Button className="min-h-11" size="sm" variant="secondary" onPress={closeFullFilters}>取消</Button>
+            <Button className="min-h-11" size="sm" onPress={saveFullFilters}>套用</Button>
+          </div>
         </div>
+        {!draftFilters.showOtherWeekdays && (
+          <p className="mb-3 text-sm text-muted">
+            {containsDay && draftFilters.preferredWeekdays.length === 1 && String(draftFilters.preferredWeekdays[0]) === weekday
+              ? "快選星期會找出當天有課的班次，也可能包含其他上課日。"
+              : "所有已知上課日都須在選取的星期內，也會列出星期未定的班次。"}
+          </p>
+        )}
         <FilterPanel {...filterPanelProps} mode="modal" value={draftFilters} onChange={setDraftFilters} />
       </Modal>
     </section>

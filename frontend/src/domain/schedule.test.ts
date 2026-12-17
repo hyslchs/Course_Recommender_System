@@ -5,6 +5,8 @@ import {
   DEFAULT_DAYTIME_SCHEDULE_SECTIONS,
   DEFAULT_NIGHT_SCHEDULE_SECTIONS,
   formatMeetings,
+  formatMeetingsWithTime,
+  formatSectionTimes,
   FULL_SCHEDULE_SECTIONS,
   getDefaultScheduleSections,
   hasUnscheduledMeeting,
@@ -133,6 +135,13 @@ describe("weekPatternLabel", () => {
 });
 
 describe("formatMeetings", () => {
+  it("shows actual hours without bridging gaps or inventing unknown times", () => {
+    expect(formatSectionTimes(["D6", "D3", "D4", "D4"])).toBe("10:10–12:00、14:40–15:30");
+    expect(formatSectionTimes(["unknown"])).toBe("");
+    expect(formatMeetingsWithTime({ meetings: [{ weekday: 3, sections: ["D3", "D4"], room: "LM101", week_pattern: "S" }] }))
+      .toBe("星期三 D3、D4（10:10–12:00） LM101 · 單週");
+  });
+
   it("reports an empty meeting list as undecided", () => {
     expect(formatMeetings({ meetings: [] })).toBe("時間未定");
   });

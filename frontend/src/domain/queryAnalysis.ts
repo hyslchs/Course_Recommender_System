@@ -8,6 +8,7 @@ import type {
   UnsupportedQueryItem,
 } from "./types";
 
+import { currentTerm } from "./semester";
 export const QUERY_ANALYSIS_VERSION = "deterministic-v1";
 export const MAX_GOALS = 4;
 export const MAX_CONTEXTS = 1;
@@ -50,7 +51,7 @@ const negationWords = /(?:不要|不想|排除|避免|不含|不能有|非)/;
 const protectedNegation = /(?:不排斥|不限|不是只有|不一定要|沒有也可以|不介意)/;
 const unavailableRules: Array<[string, RegExp, string]> = [
   ["subjective", /(?:甜課|涼課|好過|給分高|輕鬆|難度|報告少|考試少|不想報告|不要考試|熱門)/, "課程資料沒有可靠的難度、給分或負擔欄位。"],
-  ["temporal", /(?:未來學期|下學期|暑修|明年|115-2|116-1)/, "目前資料只包含本學期課程。"],
+  ["temporal", /(?:未來學期|下學期|暑修|明年)/, "目前資料只包含本學期課程。"],
   ["language", /(?:英文授課|全英|中文授課)/, "目前沒有可信的正式授課語言欄位。"],
   ["campus", /(?:校區|交通|近校門|方便到)/, "目前沒有可信的校區與交通欄位。"],
 ];
@@ -234,6 +235,9 @@ export function analyzeQuery(rawQuery: string, options: AnalyzeOptions = {}): Qu
   const normalizedQuery = normalize(raw);
   const unsupportedRelations: UnsupportedQueryItem[] = [];
   const unsupportedConditions: UnsupportedQueryItem[] = [];
+  if ((rawQuery.match(/\b\d{3}-[12]\b/g) ?? []).some(term => term !== currentTerm)) {
+    unsupportedConditions.push({ kind: "temporal", text: rawQuery, message: "目前資料只包含本學期課程。" });
+  }
   for (const [kind, pattern, message] of unsupportedRelationRules) if (pattern.test(normalizedQuery)) unsupportedRelations.push({ kind, text: normalizedQuery, message });
   for (const [kind, pattern, message] of unavailableRules) if (pattern.test(normalizedQuery)) unsupportedConditions.push({ kind, text: normalizedQuery, message });
   const constraintResult = parseConstraints(normalizedQuery);

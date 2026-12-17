@@ -1,5 +1,6 @@
 import { courseConflicts, evaluateEligibility, meetingsConflict } from "./eligibility";
 import { classifyRecommendationCategory, sameCourseFamily } from "./recommendation";
+import { completedCourseIds, semanticCandidate } from "./semester";
 import type { CompletedCourse, Course, EligibilityStatus, Meeting, Profile, RecommendationCategory } from "./types";
 
 const DEFAULT_CLUSTER_SIMILARITY = 0.72;
@@ -221,6 +222,7 @@ export function rankScheduleSlotCourses(input: RankScheduleSlotCoursesInput): Sc
     return row === undefined ? undefined : vectorAt(input.vectors, row, input.dimension);
   };
   const basis = input.scheduledCourses.flatMap((course, order) => {
+    if (!semanticCandidate(course)) return [];
     const vector = vectorFor(course.course_id);
     return vector ? [{ course, vector, weight: interestWeight(course), order }] : [];
   });
@@ -229,12 +231,13 @@ export function rankScheduleSlotCourses(input: RankScheduleSlotCoursesInput): Sc
   const clusters = buildInterestClusters(basis, input.dimension, input.clusterSimilarity ?? DEFAULT_CLUSTER_SIMILARITY, Math.max(1, input.maxClusters ?? DEFAULT_MAX_CLUSTERS));
   const scheduledIds = new Set(input.scheduledCourses.map((course) => course.course_id));
   const completed = input.completed ?? [];
-  const completedIds = new Set(completed.map((course) => course.courseId));
+  const completedIds = completedCourseIds(completed);
   const completedNames = new Set(completed.map((course) => course.courseName));
   const dismissedIds = new Set(input.dismissedIds ?? []);
   const fixedMeetings = input.fixedMeetings ?? [];
 
   const candidates = input.catalog.flatMap((course, order) => {
+    if (!semanticCandidate(course)) return [];
     const vector = vectorFor(course.course_id);
     if (!vector || scheduledIds.has(course.course_id) || completedIds.has(course.course_id) || dismissedIds.has(course.course_id)) return [];
     if (!coversSlot(course, input.weekday, input.section)) return [];

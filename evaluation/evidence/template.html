@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>為什麼推薦這堂？｜1151 課綱摘錄實驗</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#f5f6f2;color:#172f32;font:16px/1.65 system-ui,"Microsoft JhengHei",sans-serif}
+main{max-width:1120px;margin:auto;padding:40px 24px 80px}h1,h2,h3,p{margin:0 0 .55rem}h1{font-size:clamp(30px,4vw,46px);letter-spacing:-.04em}
+h2{font-size:23px}h3{font-size:18px}small,.sub{font-size:14px;color:#526970}header{padding:0 0 18px;border-top:4px solid #126958}
+header small{display:block;font-weight:700;letter-spacing:.12em;margin:18px 0 12px;color:#126958}
+.panel,article{border:1px solid #d4ded8;background:white;border-radius:14px;padding:20px;margin-bottom:16px}
+.table{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:10px 12px;border-bottom:1px solid #e3e9e5}th{text-align:right;font-size:14px;color:#526970}td:first-child,th:first-child{text-align:left}
+tr.pick{background:#e2f4ed}tr.extra{background:#f8f1e2}td:nth-child(2){font-weight:bold}
+.bar{display:flex;align-items:center;justify-content:flex-end;gap:10px}.bar span{width:102px;background:#e3e9e5;border-radius:3px}.bar i{display:block;height:8px;background:#1c7967;border-radius:3px}
+details{margin:14px 0 0}summary{cursor:pointer;font-weight:650;color:#106653}details p,.panel .sub{margin:12px 0 0}
+.controls,.links,.flex{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.flex{justify-content:space-between}
+input,select,button{font:inherit;line-height:1.5;padding:9px 12px;border-radius:8px;border:1px solid #bacbc5;color:#173e36;background:white;max-width:100%}
+button{cursor:pointer}button:hover,button.active{background:#155d51;color:white}button:disabled{opacity:.45;cursor:default}
+input{flex:1;min-width:175px}.links{margin:12px 0}.links button{font-size:14px;padding:6px 10px}
+#changes{background:#e7efeb;padding:12px 15px;border-radius:8px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.box{background:#f6f8f6;padding:15px;border-radius:10px;overflow-wrap:anywhere}.item{margin-top:10px;padding:10px 0 0;border-top:1px solid #dbe2df}
+.item p{margin:6px 0 0}.tag{font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;background:#e5e9eb;color:#45525b}
+.g2{color:#125943;background:#d2efe2}.g1{color:#79500f;background:#f7e9cb}.warn{color:#99391d;font-weight:700}
+#count{margin-top:10px}#nav{margin:16px 0}#query{margin:24px 0 10px;overflow-wrap:anywhere}
+@media(max-width:720px){main{padding:18px 12px 55px}.panel,article{padding:14px}.grid{grid-template-columns:1fr}.bar span{display:none}td,th{padding:8px}.controls>*{flex:auto}body{font-size:15px}}
+</style>
+<main>
+<header><small>1151 學期　／　推薦理由實驗　·　2026.12.16</small>
+<h1>為什麼推薦這堂？</h1>
+<p>同樣的 73 題、每題前 5 門課。每張卡只能放兩段課綱，哪種方法最能說明推薦理由？</p>
+</header>
+<section class="panel">
+<h2>加入課程目標，讓 14 張卡多了直接證據</h2>
+<p>原先四種做法以 D 最好。補測 E 又多找到兩張，但還需要新題驗證。若只想看具體週次，C 的直接命中最多。</p>
+<div class="table"><table><thead><tr><th>方法</th><th>直接舉證 / 177</th><th>至少部分相關 / 365</th><th>週次直接命中 / 365</th><th>兩段近似 / 365</th></tr></thead><tbody id="stats"></tbody></table></div>
+<p class="sub">分母 177 是先前評為直接符合主題的推薦位置。直接舉證要求摘錄也有至少一段 2 分。後三欄看全部 365 張卡，不能直接相加。</p>
+<details><summary>評分方式、誤判和測速範圍</summary>
+<p>排名固定為整體 70% ＋ 最高逐週 30%。每段最多 64 個原文字元。AI 助手依參考主題、課名與摘錄評分，隱藏組別及名次。2 分直接說明核心需求，1 分為相關基礎或部分需求，0 分為內容不足或無關。這次沒有學生或教師獨立評分。</p>
+<p>四組先評了 1,057 段。E 在看到原始結果後才加測，沿用既有分數，新增 18 段。相同題目、課名及摘錄共用一個分數。兩段近似以文字序列相似度達 80% 計，不能辨識所有同義句。</p>
+<p>「課程主軸相關」出現 21 次，其中 1 次與先前評分衝突。搜尋行為經濟學時，課綱分別寫了經濟學與消費者行為，仍不足以支持該標籤。建議先顯示課綱原文。</p>
+<p id="timing"></p>
+</details></section>
+<section class="panel">
+<h2>逐題比較</h2>
+<div class="controls"><select id="left" aria-label="左側組別"></select><span>對照</span><select id="right" aria-label="右側組別"></select></div>
+<div id="changes"></div>
+<div class="controls"><input id="search" type="search" aria-label="搜尋題目或課程" placeholder="題號、關鍵字、課名或課號">
+<select id="mode" aria-label="篩選推薦位置"><option value="all">所有卡片</option><option value="diff">摘錄不同</option><option value="win">右側直接舉證增加</option><option value="loss">右側摘錄評分下降</option><option value="miss">右側漏掉直接證據</option><option value="flag">D 的主軸標籤與舊評分衝突</option></select>
+<button id="reset">清除篩選</button></div>
+<div class="links" id="examples"></div><div id="count" class="sub" aria-live="polite"></div>
+<div id="nav" class="flex"><button id="prev">← 上一題</button><select id="select" aria-label="選擇題目"></select><button id="next">下一題 →</button></div>
+</section>
+<div id="query"></div><div id="cards"></div>
+</main>
+<script id="data" type="application/json">DATA_HERE</script>
+<script>
+const $=id=>document.getElementById(id), data=JSON.parse($('data').textContent);
+const names={A:'逐週相似度',B:'加上關鍵字',C:'再排除空泛與重複內容',D:'加入課程目標',E:'補足遺漏詞（補測）'};
+const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const title=a=>a+'　'+names[a], grade=['無明確證據','部分相關','直接相關'];
+for(const [a,v] of Object.entries(data.stats)){
+ const pct=(100*v.supported/data.eligible).toFixed(1);
+ $('stats').insertAdjacentHTML('beforeend','<tr class="'+(a==='D'?'pick':a==='E'?'extra':'')+'"><td>'+title(a)+'</td><td><div class="bar"><span><i style="width:'+pct+'%"></i></span>'+v.supported+'（'+pct+'%）</div></td><td>'+v.useful+'</td><td>'+v.week+'</td><td>'+v.repeat+'</td></tr>');
+ for(const id of ['left','right'])$(id).add(new Option(title(a),a));
+}
+$('timing').textContent='本機每批五門、五組一起計算的中位時間為 '+data.timing[0]+' 毫秒，95% 在 '+data.timing[1]+' 毫秒內。不含下載、查詢向量生成、畫面顯示和人工判讀。';
+let groups=[],pos=0;
+function change(){
+ const a=$('left').value,b=$('right').value,m=$('mode').value,s=$('search').value.trim().toLowerCase();
+ const pair=data.pairs[b+a]||data.pairs[a+b],sign=data.pairs[b+a]?1:-1;
+ let ci='';
+ if(pair){
+  const span=pair.supported.ci.map(x=>x*sign).sort((x,y)=>x-y);
+  ci='　以題目重抽，兩組直接舉證率差的 95% 區間為 '+span.join(' 至 ')+' 個百分點（分母 365）。';
+ }
+ const win=(a,b)=>data.cards.filter(c=>c.metrics[a].supported>c.metrics[b].supported).length;
+ $('changes').textContent='全部 365 張卡中，'+b+' 比 '+a+' 多舉證 '+win(b,a)+' 張、少舉證 '+win(a,b)+' 張。'+ci;
+ const grouped=new Map(); let count=0;
+ for(const c of data.cards){
+  if(![c.q,c.query,c.topic,c.input,c.cid,c.name].join(' ').toLowerCase().includes(s))continue;
+  const x=c.metrics[a],y=c.metrics[b];
+  if(!({all:true,diff:c.arms[a].join()!=c.arms[b].join(),win:y.supported>x.supported,
+     loss:y.direct+y.useful<x.direct+x.useful,miss:c.grade===2&&!y.supported,flag:c.kind==='課程主軸相關'&&c.grade!==2})[m])continue;
+  if(!grouped.has(c.q))grouped.set(c.q,[]);
+  grouped.get(c.q).push(c);count++;
+ }
+ groups=[...grouped.values()];pos=0;
+ $('count').textContent='符合 '+groups.length+' 題，共 '+count+' 張卡';
+ $('select').replaceChildren(...groups.map(([c],i)=>new Option(c.q+'　'+c.topic.slice(0,22),i)));
+ show();
+}
+function panel(c,a){
+ let html='<div class="box"><strong>'+title(a)+'</strong>';
+ if(a==='D')html+='<div class="'+(c.kind==='課程主軸相關'&&c.grade!==2?'warn':'sub')+'">試驗標籤 · '+c.kind+'</div>';
+ for(const i of c.arms[a]){
+  const p=c.parts[i];
+  html+='<div class="item"><div class="flex"><small>'+(p.weeks.length?'第 '+p.weeks.join('、')+' 週':'課程目標')+'</small><span class="tag g'+p.score+'">'+p.score+' · '+grade[p.score]+'</span></div><p>'+esc(p.text)+'</p></div>';
+ }
+ return html+(c.arms[a].length?'':'<p>資料不足</p>')+'</div>';
+}
+function show(){
+ $('nav').hidden=!groups.length;
+ $('select').value=pos;
+ $('prev').disabled=pos===0;$('next').disabled=pos>=groups.length-1;
+ const list=groups[pos],r=list?.[0];
+ $('query').innerHTML=r?'<small>'+r.q+'　／　第 '+(pos+1)+' 題，共 '+groups.length+' 題</small><h2>'+esc(r.query)+'</h2><p>參考主題　'+esc(r.topic)+'<br>實際搜尋主題　'+esc(r.input)+'</p>':'沒有符合的卡片，請調整篩選條件。';
+ $('cards').innerHTML=(list||[]).map(c=>'<article><div class="flex"><h3>#'+c.rank+'　'+esc(c.name)+' <small>'+c.cid+'</small></h3><span class="tag g'+c.grade+'">原課程評分 '+c.grade+' · '+grade[c.grade]+'</span></div><div class="grid">'+panel(c,$('left').value)+panel(c,$('right').value)+'</div></article>').join('');
+}
+function go(q='',a='A',b='D'){
+ $('search').value=q;$('left').value=a;$('right').value=b;$('mode').value='all';change();
+}
+for(const [label,q,a,b] of [['C++ 教學目標','Q001'],['樞紐分析','Q003','D','E'],['證人記憶','Q067','D','E'],['行為經濟學','Q039'],['會議引導退步','Q088','C','D']]){
+ const btn=document.createElement('button');btn.textContent=label;
+ btn.onclick=()=>go(q,a,b);$('examples').append(btn);
+}
+for(const id of ['left','right','mode'])$(id).onchange=change;
+$('search').oninput=change;$('reset').onclick=()=>go('',$('left').value,$('right').value);
+$('prev').onclick=()=>{pos--;show()};$('next').onclick=()=>{pos++;show()};
+$('select').onchange=()=>{pos=Number($('select').value);show()};go();
+</script></html>

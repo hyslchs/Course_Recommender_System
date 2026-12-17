@@ -1,4 +1,4 @@
-import type { CourseSummary, WeightedCourseOption } from "./types";
+import type { CourseSummary, WeightedCourseOption, RecommendationCategoryFilters } from "./types";
 
 export const OFFICIAL_SECTIONS = [
   "D0", "D1", "D2", "D3", "D4", "DN", "D5", "D6", "D7", "D8",
@@ -10,7 +10,7 @@ export type RequiredElectiveFilter = "必修" | "選修";
 export type ClassTimeFilter =
   | { mode: "all" }
   | { mode: "broad"; value: BroadTimeFilter }
-  | { mode: "sections"; sections: string[] };
+  | { mode: "sections"; sections: string[]; within?: boolean };
 
 export type PercentageCriterion =
   | { mode: "dominant" }
@@ -30,6 +30,9 @@ export interface RelationFilters {
 }
 
 export interface AdvancedCourseFilters {
+  includeHigherGrades?: boolean;
+  graduateLevel?: "master" | "doctoral";
+  excludedSections?: string[];
   classTime: ClassTimeFilter;
   onlineTeaching: OnlineTeachingFilter;
   relations: RelationFilters;
@@ -43,6 +46,25 @@ export interface AdvancedCourseFilters {
   divisions: string[];
   departmentIdentities: string[];
   instructorIds: string[];
+}
+
+export interface RecommendFilters extends AdvancedCourseFilters {
+  timeOfDayFilter?: "all" | BroadTimeFilter;
+  preferredWeekdays: number[];
+  showOtherWeekdays: boolean;
+  /** Scope before a sentence like "不要星期五". Removing that tag restores this scope. */
+  weekdayExclusion?: {
+    days: number[];
+    preferredWeekdays: number[];
+    showOtherWeekdays: boolean;
+    includeUnknownSchedule: boolean;
+  };
+  creditFilters: number[];
+  includeUnknownSchedule: boolean;
+  includeScheduleInfo: boolean;
+  categoryFilters: RecommendationCategoryFilters;
+  courseTagFilters: string[];
+  requiredElectiveFilters: RequiredElectiveFilter[];
 }
 
 const ASSESSMENT_FAMILIES: Record<Exclude<AssessmentStyle, "all" | "no_exams">, string[]> = {
@@ -74,7 +96,7 @@ function matchesAssessmentStyle(course: CourseSummary, style: AssessmentStyle): 
   if (style === "all") return true;
   const values = new Map((course.assessments ?? []).map((item) => [item.id, item.percent]));
   const sum = (ids: Iterable<string>) => [...ids].reduce((total, id) => total + (values.get(id) ?? 0), 0);
-  if (style === "no_exams") return sum(EXAM_IDS) === 0;
+  if (style === "no_exams") return values.size > 0 && sum(values.keys()) > 0 && sum(EXAM_IDS) === 0;
   const totals = Object.fromEntries(Object.entries(ASSESSMENT_FAMILIES).map(([family, ids]) => [family, sum(ids)])) as Record<Exclude<AssessmentStyle, "all" | "no_exams">, number>;
   const maximum = Math.max(...Object.values(totals));
   return maximum > 0 && totals[style] === maximum;
@@ -101,17 +123,23 @@ function matchesOnline(course: CourseSummary, filter: OnlineTeachingFilter): boo
 
 /**
  * The required/elective filter is intentionally independent of department.
- * Category filters are applied by each search surface before this helper and
- * take precedence when both kinds of filter are present.
+ * Each search surface decides whether to combine it with department categories.
  */
 export function matchesRequiredElectiveFilters(course: CourseSummary, selected: RequiredElectiveFilter[]): boolean {
   return selected.length === 0 || selected.includes(course.required_elective_name as RequiredElectiveFilter);
 }
 
 export function matchesAdvancedCourseFilters(course: CourseSummary, filters: AdvancedCourseFilters): boolean {
+  if (filters.excludedSections?.length) {
+    if (!course.meetings.length || course.meetings.some((meeting) => !meeting.sections.length
+      || meeting.sections.some((section) => filters.excludedSections!.includes(section)))) return false;
+  }
   if (filters.classTime.mode === "sections") {
-    const actual = course.meetings.flatMap((meeting) => meeting.sections);
-    if (!intersects(actual, filters.classTime.sections)) return false;
+    const { sections, within } = filters.classTime;
+    if (within) {
+      if (!course.meetings.length || course.meetings.some(meeting => !meeting.sections.length ||
+          meeting.sections.some(section => !sections.includes(section)))) return false;
+    } else if (!intersects(course.meetings.flatMap(meeting => meeting.sections), sections)) return false;
   }
   if (!matchesOnline(course, filters.onlineTeaching)) return false;
   if (!matchesRelations(course, filters.relations)) return false;

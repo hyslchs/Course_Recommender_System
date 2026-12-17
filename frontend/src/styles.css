@@ -334,6 +334,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .updating-indicator{position:sticky;top:80px;z-index:4;width:max-content;margin:0 auto -2.5rem;background:var(--ink);color:#fff;border-radius:999px;padding:.45rem .8rem}
 .sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
 .dialog-content{line-height:1.65}.dialog-actions{margin-top:1.25rem}
+.course-review-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem;position:sticky;bottom:0;background:var(--surface);padding-block:.75rem .25rem;border-top:1px solid var(--separator);z-index:1}
+.course-review-actions>button{flex:1 1 auto;padding-inline:.75rem}
 .navigation-drawer nav{display:flex;flex-direction:column;gap:.4rem}
 .navigation-drawer nav a{display:flex;justify-content:space-between;gap:1rem;padding:.9rem;border-radius:10px;text-decoration:none;font-weight:750}
 .navigation-drawer nav a.active{background:var(--surface-muted);color:var(--green)}
@@ -611,75 +613,35 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* The button and input/select repairs this block used to carry died with the
    unlayered legacy `button{}` / `input,select,textarea{}` rules in T41a. */
 
-/* === T33 recommend page — begin ============================================
-   One contiguous appended block; nothing above is reformatted (plan R4).
-   Three sibling page migrations are in flight, so every rule here is scoped to
-   `.recommend-page` / `[data-page="recommend"]` and cannot reach another page.
-
-   Deleted from the legacy sheet by this task (nothing else referenced them):
-     .recommend-box            the `margin:-1.5rem auto` + `width:calc(100% - 4rem)`
-                               negative-margin hack, and its two media-query overrides
-     .subject-query-field      superseded by Card + Label + TextArea + Description
-     .filter-section-heading   superseded by the sidebar heading below
-     .filter-workspace / .applied-filters / .applied-filter-* / .filter-group*
-     .filter-control* / .filter-chip-grid / .choice-chip / .filter-choice
-     .filter-toggle / .filter-advanced / .filter-schedule-toggle   (4.93 kB)
-     .radio-choice{...} + .radio-choice input{position:absolute;opacity:0}
-                               the hidden-native-input trick, now RadioGroup/Radio
-   `.hero` and `.privacy-pill` are NOT deleted: AssistantPage still uses them
-   and belongs to T36. */
-
-/* --- Intro. Replaces `.hero`. -------------------------------------------- */
-.recommend-intro{display:flex;flex-direction:column;gap:.35rem;margin-bottom:1rem}
-.recommend-intro-title{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
-/* The global `h1{font-size:clamp(2rem,4vw,3.4rem)}` is 32px at 375px with
-   `letter-spacing:-.04em` — §4.4-1 wants 0 tracking for anything that can hold
-   Han, and the display step already caps at 36px. Both together are most of
-   the first-screen height this task is here to hand back. */
-.recommend-page>.recommend-intro h1{margin:0;font-size:var(--text-display);line-height:1.3;letter-spacing:var(--tracking-cjk)}
-.recommend-intro p{margin:0;color:var(--muted);line-height:var(--leading-cjk);max-width:60ch}
-.recommend-privacy-chip{flex:none;white-space:nowrap}
-
-/* --- Query box. Replaces `.recommend-box`. ------------------------------- */
-/* `background`/`color` are not cosmetic here: HeroUI's `.card` loses to the
-   legacy UNLAYERED `.card{background:var(--paper)}`, which is light-only, so
-   under [data-theme="fju-dark"] the query box stayed rgb(255,255,255) with
-   rgb(24,34,29) text inside a dark page while the TextArea inside it correctly
-   went dark — measured. Same repair T31 made for `.course-card`. */
-.recommend-query{gap:.75rem;margin-bottom:1.25rem;background:var(--surface);color:var(--surface-foreground);border-color:var(--border-strong);box-shadow:none}
-.recommend-query-body{display:flex;flex-direction:column;gap:.4rem;min-width:0}
-.recommend-query-body .textarea{min-height:5.5rem;line-height:var(--leading-cjk)}
-/* §4.4-4 content floor: HeroUI's `.description` is text-xs, measured 14px. */
+/* Recommendation search */
+.recommend-page .recommend-query{max-width:52rem;margin:0 auto 1.5rem;padding:clamp(1rem,3vw,2rem);background:var(--surface);color:var(--surface-foreground);box-shadow:none}
+.recommend-query-body{display:flex;flex-direction:column;gap:.75rem;min-width:0}
+.recommend-query-body h1{margin:0;font-size:clamp(1.5rem,3vw,2rem);line-height:1.35;letter-spacing:var(--tracking-cjk)}
+.recommend-query-body p{margin:0;text-wrap:pretty;line-height:1.6;color:var(--muted)}
+.recommend-composer{padding:.55rem;border:1px solid var(--border-strong);border-radius:1.125rem}
+.recommend-composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 20%,transparent)}
+.recommend-composer .textarea{display:block;background:transparent;border:0;box-shadow:none;padding:.5rem;min-height:5rem;font-size:1.0625rem;line-height:1.6;color:inherit}
+.recommend-composer .textarea::placeholder{color:var(--muted);opacity:1}
+.recommend-query-actions{display:flex;align-items:center;justify-content:space-between;gap:.375rem;flex-wrap:wrap;margin-top:.375rem}
+.recommend-query-actions .recommend-manual{color:var(--muted);gap:.375rem;padding-inline:.5rem}
+.recommend-manual svg:last-child{width:.8rem}
+.recommend-scope,.topic-examples,#recommend-privacy{font-size:.9375rem;overflow-wrap:anywhere}
+.recommend-query-body #recommend-privacy{font-size:.875rem}
 .recommend-page .description,.recommend-filter-sheet .description,.recommend-filter-modal .description{font-size:.9375rem}
-.recommend-query-actions{justify-content:flex-end}
-
-/* --- lg split: 320px filter column beside the results (plan §5.1). ------- */
-.recommend-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem;align-items:start}
-.recommend-sidebar{display:none}
+.recommend-query-status:empty{display:none}
+.recommend-query-status{font-weight:600}
+.recommend-query-error{border-inline-start:3px solid var(--danger);padding-inline-start:.75rem;line-height:1.55;overflow-wrap:anywhere}
+#recommendation-results,#recommendation-filters{scroll-margin-top:88px}
 .recommend-results{min-width:0}
-@media (min-width:1024px){
-  .recommend-layout{grid-template-columns:320px minmax(0,1fr)}
-  .recommend-sidebar{display:block;position:sticky;top:88px;max-height:calc(100dvh - 7rem);overflow:auto;overscroll-behavior:contain}
+.recommend-results .search-execution-summary>span{background:transparent;border:0;padding:0;overflow-wrap:anywhere}
+@media(max-width:360px){
+  .recommend-page .recommend-query{padding:.75rem}
+  .recommend-query-body .recommend-scope{font-size:.875rem}
+  .recommend-query-actions .button{padding-inline:.55rem}
 }
-.recommend-sidebar-heading{margin:0 0 .6rem;font-size:1rem;font-weight:700;color:var(--accent)}
-.recommend-sidebar-full-filter-button{width:100%;margin-bottom:.75rem}
 
-/* --- Sticky drawer trigger, sub-lg only. --------------------------------- */
-.recommend-filter-launcher{position:sticky;bottom:1rem;z-index:20;display:flex;justify-content:flex-end;margin-top:1rem;pointer-events:none}
-.recommend-filter-launcher>*{pointer-events:auto}
-.recommend-filter-launcher .button{box-shadow:0 10px 30px #183d2633}
-/* AFTER the base rule, not folded into the layout media block above: same
-   specificity, so source order is what decides and `display:flex` would
-   otherwise win at every width. Measured at 1024px before the move. */
-@media (min-width:1024px){.recommend-filter-launcher{display:none}}
-/* The button / toggle-button / accordion / disclosure / close-button /
-   drawer-close and textarea repairs this block used to carry died with the
-   unlayered legacy `button{}` / `input,select,textarea{}` rules in T41a. */
-
-/* --- Applied filters. Always on the page, never only in the sheet. ------- */
-/* Column, not a row: at 375px a row left the TagGroup 216px of the 343px
-   available and wrapped every chip onto two lines. Measured, not assumed. */
-.recommend-page .applied-filters{display:flex;flex-direction:column;align-items:stretch;gap:.6rem;margin-bottom:1rem;padding:.75rem .85rem;border:1px solid var(--border-strong);border-radius:14px;background:var(--surface);color:var(--surface-foreground)}
+/* Active filters appear after the first successful search. */
+.recommend-page .applied-filters{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.6rem;margin-bottom:1rem;padding:.75rem .85rem;border:1px solid var(--border-strong);border-radius:14px;background:var(--surface);color:var(--surface-foreground)}
 .recommend-page .applied-filter-tags{display:flex;flex-direction:column;gap:.4rem;min-width:0}
 .recommend-page .applied-filter-tags .label{margin:0;color:var(--accent);font-weight:700}
 .recommend-page .tag-group__list{display:flex;align-items:flex-start;gap:.5rem;flex-wrap:wrap;min-width:0}
@@ -689,8 +651,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
    the end of this file) and the tag follows it. */
 .recommend-page .tag{flex:0 1 auto;max-width:100%;min-height:2.75rem;padding-inline-end:.25rem;font-size:.9375rem;overflow-wrap:break-word;line-break:strict;word-break:normal;white-space:normal}
 .applied-filter-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
-.recommend-full-filter-button{display:none}
-@media (min-width:1024px){.recommend-full-filter-button{display:inline-flex}}
 .applied-filter-note{color:var(--muted);font-size:.9375rem}
 .explore-applied-filters{display:flex;flex-direction:column;align-items:stretch;gap:.6rem;margin-bottom:1rem;padding:.75rem .85rem;border:1px solid var(--border-strong);border-radius:14px;background:var(--surface);color:var(--surface-foreground)}
 .explore-applied-filters .applied-filter-tags{display:flex;flex-direction:column;gap:.4rem;min-width:0}
@@ -700,19 +660,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 .explore-filter-modal-actions{display:flex;justify-content:flex-end;margin-bottom:.5rem}
 
-/* --- Filter panel, shared by the sidebar and the sheet. ------------------ */
+/* Shared filter dialog and mobile drawer. */
 /* `color` alongside the layout: every surface on this page has to re-establish
    its own foreground because the legacy UNLAYERED `:root{color:#18221d}` is
    inherited by anything that does not. Measured under [data-theme="fju-dark"]:
    the group titles inside the surface accordion came out rgb(24,34,29) on a
    dark panel. Same fix as `.recommend-query` / `.applied-filters`. */
 .filter-accordion{width:100%;color:var(--surface-foreground)}
-.quick-filter-panel{display:flex;flex-direction:column;gap:.75rem;color:var(--surface-foreground)}
-.quick-filter-group{display:flex;min-width:0;flex-direction:column;gap:.75rem;padding:.85rem;border:1px solid var(--border-strong);border-radius:14px;background:var(--surface)}
-.quick-filter-group>h3{margin:0;color:var(--accent);font-size:1rem;font-weight:700}
-.quick-filter-group>.filter-control+.filter-control{padding-top:.75rem;border-top:1px solid var(--separator)}
-.filter-conflict-toggle{align-self:flex-start;display:inline-flex;max-width:100%;align-items:center;gap:.4rem}
-.filter-conflict-toggle svg{width:1rem;height:1rem;flex:none}
+.filter-advanced-trigger[aria-expanded=true] .disclosure__indicator{transform:rotate(180deg)}
 .filter-conflict-note{max-width:34rem;line-height:1.6}
 .filter-accordion-trigger{display:flex;width:100%;align-items:center;gap:.6rem;min-height:2.75rem;text-align:left}
 .filter-accordion-label{display:flex;flex-direction:column;gap:.1rem;min-width:0;flex:1}
@@ -742,7 +697,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .filter-advanced-body{display:flex;flex-direction:column;gap:.35rem}
 
 /* --- Bottom sheet. ------------------------------------------------------- */
-.recommend-filter-sheet{max-height:85dvh}
+.recommend-filter-sheet{max-height:92dvh}
+@media(max-width:799px){
+  .filter-chips.weekday-chips,.filter-chips.credit-chips{display:grid;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(3.7rem,100%),1fr))}
+  .filter-chips.credit-chips{grid-template-columns:repeat(auto-fit,minmax(min(4rem,100%),1fr))}
+  .filter-chips.weekday-chips .toggle-button,.filter-chips.credit-chips .toggle-button{width:100%;padding-inline:.2rem;white-space:normal;min-height:2.75rem;height:auto}
+  .filter-chips.credit-chips .toggle-button:last-child{grid-column:span 2}
+  .recommend-filter-sheet .filter-control-head{flex-flow:row wrap;align-items:baseline;gap:.4rem}
+  .recommend-filter-sheet .filter-group-body{gap:.65rem}
+  .recommend-filter-sheet .recommend-filter-modal-summary{margin-bottom:.25rem;padding-block:.25rem}
+  .recommend-filter-sheet .filter-control{gap:.35rem}
+  .recommend-filter-sheet .filter-accordion-trigger{padding-block:.55rem}
+}
 .recommend-filter-sheet .drawer__body{overscroll-behavior:contain}
 .recommend-filter-sheet .recommend-filter-modal-summary{top:-1rem;margin-inline:-.25rem}
 .recommend-filter-modal{width:min(72rem,calc(100vw - 3rem));max-width:none;max-height:88dvh;background:var(--surface);color:var(--surface-foreground)}
@@ -763,8 +729,28 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .filter-option-row small,.filter-no-options,.filter-search-first-hint{color:var(--muted);font-size:.875rem}
 .filter-search-first-hint{margin:0;padding:.65rem .45rem;line-height:1.6}
 .filter-inline-clear{align-self:flex-start;min-height:2.75rem;padding:.35rem 0;border:0;background:none;color:var(--accent);font:inherit;font-weight:700}
-.section-chips .toggle-button{display:flex;min-width:3.5rem;flex-direction:column;gap:0;line-height:1.2}
-.section-chips .toggle-button small{font-size:.75rem;font-weight:400}
+.filter-chips.section-chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(7.5rem,100%),1fr));width:100%}
+.section-chips .toggle-button{display:flex;width:100%;min-width:0;height:auto;flex-direction:column;gap:.15rem;padding:.55rem .25rem;line-height:1.25}
+.section-chips .toggle-button small{font-size:.875rem;font-weight:400}
+.recommend-page .course-card-compact{padding:1rem;gap:.5rem}
+.course-card-compact .card__header{gap:.2rem}
+.course-card-compact .meta{gap:.25rem .7rem;align-items:center}
+.course-card-compact .meta span:not(.study-level-badge){border:0;padding:0}
+.course-card-compact .meeting{color:var(--surface-foreground);font-weight:600}
+.course-card-compact .course-details .card-actions{margin-block:.75rem}
+.course-card-compact .card__footer .button{width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
+.recommend-list-actions{display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center;margin-block:1.5rem}
+.recommend-query-status small{display:block;font-weight:400;color:var(--muted);font-size:.9375rem}
+.recommend-query-error .button,.manual-search-note .button{margin-inline-start:.5rem}
+.recommend-results .search-execution-summary>span{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:.5rem}
+.recommend-page :is(#recommendation-filters,#recommendation-results,.recommend-query-status){scroll-margin-top:6rem}
+@media(max-width:799px){
+  .recommend-page .course-card-compact{padding:.8rem}
+  .recommend-page .applied-filters{gap:.35rem;padding:.6rem;margin-bottom:.6rem}
+  .recommend-page .search-execution-summary{margin:.6rem 0}
+  .recommend-page .recommend-query:has(.recommend-query-status:not(:empty)){margin-bottom:.65rem}
+  .recommend-page .recommend-query-body{gap:.5rem}
+}
 .percentage-picker,.percentage-slider{display:flex;flex-direction:column;gap:.5rem}
 .percentage-slider>span{display:flex;justify-content:space-between;color:var(--surface-foreground);font-size:.9375rem}
 .percentage-slider output{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent)}
@@ -1194,6 +1180,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* --- CourseCard body copy that still came from the legacy sheet ----------- */
 .reasons{color:var(--surface-foreground)}
 .recommendation-reasons{background:color-mix(in oklab,var(--green) 8%,var(--surface))}
+.weekly-passage{color:var(--surface-foreground);line-height:1.65}
+.weekly-passage-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem .6rem;color:var(--muted);font-size:.875rem;margin:.45rem 0 .3rem}
+.weekly-passage-heading span{border:1px solid color-mix(in oklab,var(--green) 30%,var(--surface));background:var(--surface);border-radius:.4rem;padding:.1rem .5rem;color:var(--green);font-weight:700;font-size:.9375rem;overflow-wrap:anywhere}
 .evidence{background:color-mix(in oklab,var(--warning) 14%,var(--surface));border-left-color:var(--warning)}
 .evidence q{color:var(--surface-foreground)}
 
@@ -1381,7 +1370,6 @@ html[data-fju-theme-vt="active"]::view-transition-new(root){clip-path:var(--fju-
      affordance for the live page and has no meaning on paper. Found by the
      final verification sweep. */
   .skip-link,
-  .recommend-filter-launcher,
   .updating-indicator {
     display: none !important;
   }
@@ -1409,8 +1397,8 @@ html[data-fju-theme-vt="active"]::view-transition-new(root){clip-path:var(--fju-
 .navigation-drawer nav a{align-items:center}
 .navigation-drawer nav a .profile-edit-icon{margin-right:auto}
 .data-card-note{margin-top:.35rem;color:var(--muted);font-size:.9rem;line-height:1.5}
-.topic-examples{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.35rem}
-.topic-example,.topic-examples-toggle{max-width:100%;min-height:2.75rem;text-align:left;white-space:normal}
+.topic-examples{color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.35rem}
+.topic-example{max-width:100%;min-height:2.75rem;text-align:left;white-space:normal}
 .course-card-long-text{min-width:0}
 .course-card-long-text>p{margin:.25rem 0;white-space:pre-line;overflow-wrap:anywhere}
 .course-card-clamped-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
@@ -1441,7 +1429,6 @@ html[data-fju-theme-vt="active"]::view-transition-new(root){clip-path:var(--fju-
   .desktop-profile{display:none}
   .topic-examples{align-items:stretch}
   .topic-example{flex:1 1 100%}
-.topic-examples-toggle{flex:0 0 auto}
 }
 /* Keep course actions above the hovered class tile while preserving a 44px hit area. */
 [data-page="schedule"] .schedule-grid .class-block:hover,[data-page="schedule"] .schedule-grid .class-block:focus-visible{z-index:2}

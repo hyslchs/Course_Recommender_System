@@ -3,7 +3,8 @@ import { setAnalyticsInstrumentationV3, setAnalyticsProvenance, track } from "@/
 import type { ApiEndpointName } from "@/analytics/events";
 import type { AIAnswer, AIAskContext, AIHistoryTurn, ArtifactManifest, Course, DepartmentCatalog, EmbeddingIndex, HardConstraints } from "@/domain/types";
 import type { RouteBundle, RouteInfo } from "@/domain/queryAnalysis";
-import { hydrateSearchIndex, type SearchIndex, type SerializedSearchIndex } from "@/domain/search";
+import type { SearchPlan } from "@/domain/searchPlan";
+import type { WeeklyPassage } from "@/domain/weeklyScores";
 import type { CourseSummary } from "@/domain/types";
 
 /**
@@ -38,7 +39,10 @@ async function timedFetch<T>(
   const startedAt = performance.now();
   let status = 0;
   try {
-    const response = await fetch(url, init);
+    // An older release may have supplied a day-long HTTP cache lifetime
+    // for these same URLs. Only our content-keyed IndexedDB cache is safe.
+    const artifact = /^\/api\/v1\/(catalog|embeddings|query-routes)\//.test(url);
+    const response = await fetch(url, artifact ? { ...init, cache: "no-store" } : init);
     status = response.status;
     const data = await read(response);
     track("api_performance", { endpoint, latency_ms: Math.round(performance.now() - startedAt), status });
@@ -100,7 +104,6 @@ export interface CatalogSummaryPayload {
   course_count: number;
   course_ids: string[];
   courses: CourseSummary[];
-  search_index: SerializedSearchIndex;
 }
 
 interface CompressedCatalogSummaryPayload {
@@ -115,13 +118,11 @@ export interface RecommendationAssets {
   courseIds: string[];
   vectors: Float32Array;
   dimension: number;
-  searchIndex: SearchIndex;
   manifest: ArtifactManifest;
   /** Internal diagnostics; optional for compatibility with old test seams. */
   assetSource?: "indexed_db" | "network";
   assetParseMs?: number;
   assetDecompressMs?: number;
-  assetHydrateMs?: number;
 }
 
 export type RecommendationAssetState = "prefetched" | "in_flight" | "indexed_db" | "network";
@@ -143,7 +144,7 @@ interface EmbeddingBundleLoad {
 
 export function artifactCacheKey(
   manifest: ArtifactManifest,
-  resource: "catalog" | "catalog_summary" | "vectors",
+  resource: "catalog" | "catalog_summary" | "catalog_summary_vector" | "vectors",
   files: string[],
 ): string {
   const identities = files.map((filename) => {
@@ -165,7 +166,7 @@ export function artifactCacheKey(
 }
 
 export async function getFacets(): Promise<Record<string, { value: string; label: string }[]>> {
-  return getJson("facets", "/api/v1/facets");
+  return getJson("facets", "/api/v1/facets?department_version=2");
 }
 
 export async function getDepartmentCatalog(): Promise<DepartmentCatalog> {
@@ -195,6 +196,16 @@ export async function getCoursesByIds(courseIds: string[]): Promise<Course[]> {
   return result.items;
 }
 
+export async function getWeeklyPassages(version: string, slots: number[], signal: AbortSignal) {
+  const result = await getJson<{ items: WeeklyPassage[] }>("weekly_passages", "/api/v1/courses/weekly-passages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version, slots }),
+    signal,
+  });
+  return result.items;
+}
+
 export async function lookupCourses(values: string[]): Promise<{
   items: Course[];
   matched_values: string[];
@@ -212,7 +223,7 @@ const courseDetailCache = new Map<string, Promise<Course>>();
 export function getCourse(courseId: string): Promise<Course> {
   const cached = courseDetailCache.get(courseId);
   if (cached) return cached;
-  const request = getJson<Course>("course_detail", `/api/v1/courses/${encodeURIComponent(courseId)}`);
+  const request = getJson<Course>("course_detail", `/api/v1/courses/${encodeURIComponent(courseId)}?department_version=2`);
   courseDetailCache.set(courseId, request);
   void request.catch(() => {
     if (courseDetailCache.get(courseId) === request) courseDetailCache.delete(courseId);
@@ -223,9 +234,9 @@ export function getCourse(courseId: string): Promise<Course> {
 async function getCatalogSummaryWithSource(): Promise<CatalogSummaryLoad> {
   const parseStarted = performance.now();
   const manifest = await getManifest();
-  const key = artifactCacheKey(manifest, "catalog_summary", ["catalog-summary.json", "course-search-counts.json"]);
+  const key = "department-v2:" + artifactCacheKey(manifest, "catalog_summary_vector", ["catalog-summary.json", "course-search-counts.json"]);
   const cached = await getRecord<{ id: string; data: CatalogSummaryPayload | CompressedCatalogSummaryPayload }>("catalogCache", key);
-  const artifact = cached?.data ?? await getJson<CatalogSummaryPayload | CompressedCatalogSummaryPayload>("catalog_summary", "/api/v1/catalog/summary");
+  const artifact = cached?.data ?? await getJson<CatalogSummaryPayload | CompressedCatalogSummaryPayload>("catalog_summary", "/api/v1/catalog/summary?include_search_index=false&department_version=2");
   const decompressStarted = performance.now();
   const summary = "encoding" in artifact ? await decodeCatalogSummary(artifact) : artifact;
   const decompressMs = "encoding" in artifact ? performance.now() - decompressStarted : 0;
@@ -250,10 +261,10 @@ async function decodeCatalogSummary(artifact: CompressedCatalogSummaryPayload): 
 
 export async function getCatalog(): Promise<Course[]> {
   const manifest = await getManifest();
-  const key = artifactCacheKey(manifest, "catalog", ["catalog.json", "course-search-counts.json"]);
+  const key = "department-v2:" + artifactCacheKey(manifest, "catalog", ["catalog.json", "course-search-counts.json"]);
   const cached = await getRecord<{ id: string; data: Course[] }>("catalogCache", key);
   if (cached) return cached.data;
-  const catalog = await getJson<Course[]>("catalog_data", "/api/v1/catalog/data");
+  const catalog = await getJson<Course[]>("catalog_data", "/api/v1/catalog/data?department_version=2");
   await putRecord("catalogCache", { id: key, data: catalog });
   return catalog;
 }
@@ -316,8 +327,6 @@ export function preloadRecommendationAssets(origin: "prefetch" | "search" = "sea
   if (recommendationAssetsPromise) return recommendationAssetsPromise;
   recommendationAssetsReady = false;
   const loading = Promise.all([getCatalogSummaryWithSource(), getEmbeddingBundleWithSource()]).then(([summaryLoad, bundleLoad]) => {
-    const hydrateStarted = performance.now();
-    const searchIndex = hydrateSearchIndex(summaryLoad.data.search_index);
     const source: ArtifactLoadSource = summaryLoad.source === "indexed_db" && bundleLoad.source === "indexed_db"
       ? "indexed_db"
       : "network";
@@ -328,12 +337,10 @@ export function preloadRecommendationAssets(origin: "prefetch" | "search" = "sea
       courseIds: bundleLoad.data.index.course_ids,
       vectors: bundleLoad.data.vectors,
       dimension: bundleLoad.data.index.dimension,
-      searchIndex,
       manifest: bundleLoad.data.manifest,
       assetSource: source,
       assetParseMs: summaryLoad.parseMs + bundleLoad.parseMs,
       assetDecompressMs: summaryLoad.decompressMs,
-      assetHydrateMs: performance.now() - hydrateStarted,
     };
   });
   recommendationAssetsPromise = loading.catch((error) => {
@@ -356,6 +363,7 @@ function queryCacheStateFromHeaders(response: Response): QueryCacheState {
 
 export interface QueryEmbeddingResult {
   vector: Float32Array;
+  weekly?: import("@/domain/weeklyScores").WeeklyResponse;
   modelVersion: string;
   dimension: number;
   queryCacheState: QueryCacheState;
@@ -364,13 +372,16 @@ export interface QueryEmbeddingResult {
 
 export async function embedQueryDetailed(text: string): Promise<QueryEmbeddingResult> {
   const started = performance.now();
-  const { data, response } = await getJsonWithResponse<{ vector: number[]; model_version: string; dimension: number }>("query_embedding", "/api/v1/query-embedding", {
+  const { data, response } = await getJsonWithResponse<{
+    vector: number[]; model_version: string; dimension: number; weekly?: QueryEmbeddingResult["weekly"];
+  }>("query_embedding", "/api/v1/query-embedding", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
   });
   return {
     vector: new Float32Array(data.vector),
+    weekly: data.weekly,
     modelVersion: data.model_version,
     dimension: data.dimension,
     queryCacheState: queryCacheStateFromHeaders(response),
@@ -380,6 +391,12 @@ export async function embedQueryDetailed(text: string): Promise<QueryEmbeddingRe
 
 export async function embedQuery(text: string): Promise<Float32Array> {
   return (await embedQueryDetailed(text)).vector;
+}
+
+export async function parseSearchPlan(text: string): Promise<SearchPlan> {
+  return getJson<SearchPlan>("search_plan", "/api/v1/search-plan", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+  });
 }
 
 export async function embedQueries(texts: string[]): Promise<{ vectors: Float32Array[]; modelVersion: string; dimension: number }> {

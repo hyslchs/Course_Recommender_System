@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>課程推薦 v1.0 ｜ 100 題新查詢評估</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#152e3c;background:#f4f6f5;font:16px/1.65 system-ui,"Microsoft JhengHei",sans-serif}main,header>div{width:min(1100px,93%);margin:auto}header{background:#113340;color:white;padding:34px 0}h1{font-size:clamp(23px,4vw,36px);margin:.15em 0}header small{letter-spacing:1.5px;color:#92decf}header p{margin:6px 0;color:#dcece9}h2{font-size:20px}p{margin:8px 0}.stats,.two{display:grid;gap:12px;grid-template-columns:repeat(4,1fr);margin:20px 0}.two{grid-template-columns:1fr 1fr}.card,details{background:white;border:1px solid #d5e0de;border-radius:11px;margin:10px 0}.card{padding:16px;margin:0}.card b{display:block;color:#086858;font-size:29px;line-height:1.4}.card small,small,.muted{color:#536977}.two div{background:#f1f6f5;padding:14px;border-radius:8px;overflow-wrap:anywhere}summary{padding:14px;cursor:pointer;font-weight:600}summary::marker{color:#26776f}.inner{padding:0 16px 16px}table{border-collapse:collapse;width:100%;text-align:left;font-size:15px}td,th{border-bottom:1px solid #e1e7e7;padding:8px}th{color:#536977}nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #b6c7ca;border-radius:8px;padding:7px 10px;min-width:0}button{cursor:pointer}button[aria-pressed=true],button:hover{background:#145e57;color:white}input{flex:1;min-width:200px}.flag{font-size:13px;display:inline-block;color:#166657;background:#def3eb;padding:2px 8px;border-radius:6px;margin-right:6px;font-weight:600}.warn{background:#fcebd9;color:#904710}.dim{background:#e8eef1;color:#475766}.note{border-left:3px solid #d3994d;background:#fdf6ee;padding:9px 13px}.course{border-top:1px solid #e0e7e8;padding:10px 0}.course small{display:block}.title{display:block;margin:6px 0 0 17px}.code{font:600 14px monospace;color:#1b7369;margin-right:8px}.track{height:5px;background:#dce9e7;border-radius:8px;margin:5px 0}.track i{display:block;height:100%;background:#178778;border-radius:8px}footer{padding:26px 0}#count{font-size:14px;color:#536977}a{color:#086858}.scroll{overflow:auto}@media(max-width:750px){.stats{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}summary{padding:12px}.card{padding:11px}.card b{font-size:24px}td,th{min-width:86px}body{font-size:15px}}
+</style>
+<header><div><small>1151 學期　／　4,565 門課　／　2026.12.15</small><h1>課程推薦 v1.0　新題測試</h1><p>100 句模擬查詢，從語句判讀一路核對到課綱。模型採正式格式，每題實測一次。</p></div></header>
+<main><section class="stats" id="stats"></section>
+<p>前五名只要有一門直接符合主題、必要條件也通過，就算命中。只有篩選條件時免看主題。兩題應停止搜尋，另外列計。</p>
+<details><summary>各組成績與評分方式</summary><div class="inner"><div class="scroll"><table><thead><tr><th>題組</th><th>判讀完整</th><th>前五有主題</th><th>整體命中</th></tr></thead><tbody id="groups"></tbody></table></div>
+<p>由 AI 助手將前五名隱去名次與相似度後，按課名、教學目標與週進度評分。直接教主題得 2 分，部分相關或先備得 1 分，無關或證據不足得 0 分。課綱摘錄供抽查，單一片段未必呈現完整依據。純篩選不打主題分數。</p>
+<p>88 題有主題，87 題有結果。435 筆中 175 筆直接相關，130 筆部分相關，130 筆不符或證據不足。U096 沒有結果，仍保留 5 個空位。10 題純篩選都命中。2 題如預期停止。</p>
+<p>44 題有可比對的必要標籤且有結果，共查 852 筆顯示課程，依原始答案有 4 筆不符，全部來自 U093。更正時間後 0 筆不符。只驗證列出的課，無法發現被錯誤排除的課。未驗證合併後每個班別。</p>
+<p>這是合成測試，沒有真人評分。某主題未命中，可能與當期開課、課綱詳略或排序有關。<a href="README.md">研究紀錄</a>　<a href="results.csv">下載逐題表格</a></p></div></details>
+<h2>逐題核對</h2><nav><input type="search" id="q" aria-label="關鍵字" placeholder="搜尋題號、原句或課名"><select id="group" aria-label="題組"><option value="">全部題組</option></select><button id="reset">重設</button></nav>
+<nav id="tabs" style="margin-top:10px"></nav><p id="count" aria-live="polite"></p><div id="list"></div>
+<footer class="muted">v1.0　整體課綱 70% ＋ 最高相似週次 30%　·　無週次向量時採整體分數</footer></main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+const $=id=>document.getElementById(id), {stats:s,summary,rows}=JSON.parse($('data').textContent)
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const flag=(t,style='')=>'<span class="flag '+style+'">'+esc(t)+'</span>'
+const ratio=(a,b)=>b?a+' / '+b:'—'
+$('stats').innerHTML=[['判讀完整',s.plans.符合,100,'含兩題正確停止'],['第一名直接相關',s.first,88,'只計有學習主題的題目'],['前五有直接相關',s.hit,88,'先單看學習主題'],['整體命中',s.outcomes.命中,98,'主題與必要條件都符合']].map(([t,a,b,d])=>'<div class="card">'+t+'<b>'+ratio(a,b)+'</b><div class="track"><i style="width:'+100*a/b+'%"></i></div><small>'+d+'</small></div>').join('')
+for(const [name,n,p,t,hit,end,total] of summary){
+ $('group').add(new Option(name,name))
+ $('groups').insertAdjacentHTML('beforeend','<tr>'+[name,ratio(p,n),ratio(hit,t),ratio(end,total)].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>')
+}
+const modes={'全部':r=>true,'判讀有落差':r=>r.judgement!=='符合','未達需求':r=>!['命中','預期停止'].includes(r.outcome),'判讀正確但未命中':r=>r.judgement==='符合'&&r.outcome==='未命中','有偏好':r=>r.c.preference,'預期停止':r=>r.outcome==='預期停止'}
+let mode='全部'
+function facts(r){
+ const {c,log,top}=r,raw=log.raw
+ const line=(label,v)=>'<p><small>'+label+'</small>　'+esc(v||'無')+'</p>'
+ const filters=raw.filters.map(a=>a.source+' → '+(a.operator==='exclude'?'排除 ':'')+a.values.join('、')).join(' ／ ')
+ let out='<div class="two"><div><b>參考判讀</b>'+line('主題',c.topic)+line('必要條件',r.rules.join(' ／ '))+line('偏好',c.preference)+line('額外要求',c.unsupported)+'</div><div><b>實際判讀</b>'+line('送進向量',r.queryText||'未執行')+line('已套用標籤',(r.tags||[]).join(' ／ '))+line('模型引用與取值',filters)+line('模型提示',raw.unsupported.join(' ／ '))+(log.error?line('原始主題',raw.semanticQuery)+line('停止原因',log.error):'')+'</div></div>'
+ if(r.note)out+='<p class="note">'+esc(r.note)+'</p>'
+ if(!top.length)return out
+ out+='<b>前五名</b>　<small>篩選後 '+r.candidates+' 筆候選'+(c.topic?'，前五名有 '+r.direct+' 門直接相關':'，僅核對必要條件')+'</small>'
+ function course(t,i){
+  const grade=['不符或證據不足','部分相關','直接相關'][t.grade]
+  return '<div class="course"><b>'+(i+1)+'. '+esc(t.name)+'</b>　'+(grade?flag(grade,['dim','warn',''][t.grade]):'')+(t.violations.length?flag(t.violations.join('、'),'warn'):'')+'<small>'+esc(t.id)+' · '+esc(t.facts)+'</small>'+(t.evidence?'<p>'+esc(t.evidence)+'</p>':'')+'</div>'
+ }
+ return out+top.slice(0,5).map(course).join('')+(top.length>5?'<details><summary>其餘名次至第 '+top.length+' 名（未評主題）</summary><div class="inner">'+top.slice(5).map((t,i)=>course(t,i+5)).join('')+'</div></details>':'')
+}
+function render(){
+ const term=$('q').value.toLowerCase().trim(),g=$('group').value
+ const found=rows.filter(r=>(!g||r.c.group===g)&&modes[mode](r)&&[r.c.id,r.c.query,r.c.topic,r.queryText,r.note,...r.top.map(t=>t.name)].join(' ').toLowerCase().includes(term))
+ $('count').textContent='顯示 '+found.length+' / 100 題，點開可核對標籤、送進向量的文字與課綱。'
+ for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.textContent===mode)
+ $('list').replaceChildren()
+ for(const r of found){
+  const d=document.createElement('details')
+  d.innerHTML='<summary><span class="code">'+r.c.id+'</span>'+flag(r.c.group,'dim')+flag('判讀'+r.judgement,r.judgement==='符合'?'':'warn')+flag(r.outcome,r.outcome==='命中'?'':r.outcome==='預期停止'?'dim':'warn')+'<span class="title">'+esc(r.c.query)+'</span></summary><div class="inner"></div>'
+  d.addEventListener('toggle',()=>{if(d.open&&!d.lastChild.childElementCount)d.lastChild.innerHTML=facts(r)})
+  $('list').appendChild(d)
+  if(found.length===1)d.open=true
+ }
+}
+for(const label in modes){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{mode=label;render()};$('tabs').appendChild(b)}
+$('q').oninput=$('group').onchange=render
+$('reset').onclick=()=>{$('q').value=$('group').value='';mode='全部';render()}
+render()
+</script></html>

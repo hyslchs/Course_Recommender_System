@@ -110,10 +110,23 @@ async def fetch_official_department_catalog(
 def enrich_organization_department(
     organization: dict[str, Any],
     department_catalog: dict[str, Any] | Iterable[dict[str, Any]],
+    *,
+    course: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Attach an official department identity to a normalized organization."""
 
     match = match_official_department(organization, department_catalog)
+    if course and match["status"] == "ambiguous" and not organization.get("department_code"):
+        match = resolve_department_by_course_number(
+            match,
+            ava_no=course.get("ava_no"),
+            joint_ava_no=course.get("joint_ava_no"),
+            division_code=organization.get("division_code"),
+            division=organization.get("division_name_zh"),
+            raw_department=organization.get("department_name_zh"),
+            audience_department=organization.get("audience_department"),
+            grade=organization.get("audience_grade"),
+        ) or match
     organization["department_match"] = match
     if match["status"] != "matched":
         return organization
@@ -122,6 +135,64 @@ def enrich_organization_department(
     organization["official_department_label"] = match["official_department_label"]
     organization["official_department_type"] = match["official_department_type"]
     return organization
+
+
+def resolve_department_by_course_number(
+    match: dict[str, Any],
+    *,
+    ava_no: Any,
+    joint_ava_no: Any,
+    division_code: Any,
+    division: Any,
+    raw_department: Any,
+    audience_department: Any,
+    grade: Any,
+    class_group: Any = None,
+) -> dict[str, Any] | None:
+    """Break an abbreviation tie only for ordinary day-division departments.
+
+    A shared course can have the host's number but a different audience. Check
+    the audience's class and year against the two digits after the unit code,
+    not just the prefix. Grouped majors, programs and graduate course numbers
+    use other conventions and must not be inferred by this rule.
+    """
+    if match.get("status") != "ambiguous" or division_code != "D" or (division and division != "日間部"):
+        return None
+    number = _text(ava_no)
+    if _text(joint_ava_no) and _text(joint_ava_no) != number:
+        return None
+    parts = re.fullmatch(r"D([A-Z0-9]{2})([0-9])([0-7])[0-9]{5}[A-Z]?", number)
+    if not parts:
+        return None
+    code, group, year = parts.groups()
+    group_label = ("", "甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬")[int(group)]
+    if grade is not None and str(grade) != year:
+        return None
+    if class_group and _text(class_group).removesuffix("班") != group_label:
+        return None
+    raw = _text(raw_department)
+    if year == "0":
+        if group != "0" or not raw.endswith("系"):
+            return None
+    else:
+        suffix = "一二三四五六七"[int(year) - 1] + group_label
+        if not raw.endswith(suffix):
+            return None
+    options = [
+        option for option in match.get("candidate_details") or []
+        if option.get("division_code") == division_code and option.get("code") == code
+    ]
+    if len(options) != 1 or code not in (match.get("candidate_codes") or []):
+        return None
+    option = options[0]
+    name = _text(option.get("name_zh"))
+    if option.get("department_type") != "department" or not name.endswith("學系"):
+        return None
+    if not department_names_match(raw, name):
+        return None
+    if audience_department and not department_names_match(audience_department, name):
+        return None
+    return _matched(option, method="course_number_and_audience", confidence=0.82)
 
 
 def match_official_department(

@@ -12,12 +12,16 @@ import {
   getFacets,
   getFeatures,
   getRecommendationAssetState,
+  getWeeklyPassages,
   lookupCourses,
   preloadRecommendationAssets,
+  parseSearchPlan,
 } from "./api";
 import { analyzeQuery } from "@/domain/queryAnalysis";
-import type { AIAnswer, AIAskContext, AIHistoryTurn, Course, CourseSummary, HardConstraints } from "@/domain/types";
-import type { SearchIndex } from "@/domain/search";
+import { checkedWeeklyScores, weeklyMatches, type WeeklyMatches, type WeeklyPassage } from "@/domain/weeklyScores";
+import { applySearchPlan, type SearchPlan } from "@/domain/searchPlan";
+import type { RecommendFilters } from "@/domain/courseFilters";
+import type { AIAnswer, AIAskContext, AIHistoryTurn, Course, CourseSummary, HardConstraints, Profile, Recommendation } from "@/domain/types";
 import type { QueryCacheState, RecommendationAssetState } from "./api";
 
 /**
@@ -140,13 +144,46 @@ export function useLookupCourses() {
   return useMutation({ mutationFn: (values: string[]) => lookupCourses(values) });
 }
 
+// Only materialize excerpts for displayed families. The key contains public syllabus
+// references, never the student's query. New matches cannot inherit stale excerpts.
+export function useWeeklyPassages(results: Recommendation[], matches?: WeeklyMatches) {
+  const slots = results.flatMap(({ course, alternatives }) =>
+    [course, ...(alternatives ?? [])].map(c => matches?.slots.get(c.course_id))
+  ).filter((slot): slot is number => slot !== undefined).sort((a, b) => a - b);
+  return useQuery({
+    queryKey: ["weekly-passages", matches?.version, slots],
+    enabled: !!matches && slots.length > 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const passages = new Map<string, WeeklyPassage>();
+      if (!matches) return passages;
+      for (let start = 0; start < slots.length; start += 100) {
+        const batch = slots.slice(start, start + 100);
+        const items = await getWeeklyPassages(matches.version, batch, signal);
+        items.forEach((item, i) => {
+          if (matches.slots.get(item.course_id) === batch[i] && item.text?.trim()
+            && Array.isArray(item.weeks) && item.weeks.length && item.weeks.every(w => Number.isInteger(w) && w > 0)) {
+            passages.set(item.course_id, item);
+          }
+        });
+      }
+      return passages;
+    },
+  });
+}
+
 export interface RecommendationSources {
+  weeklyMatches?: WeeklyMatches;
+  weeklyScores?: (number | null)[];
   catalog: CourseSummary[];
   courseIds: string[];
   vectors: Float32Array;
   dimension: number;
-  query: Float32Array;
-  searchIndex: SearchIndex;
+  query?: Float32Array;
+  embeddingInput: string;
+  plan: SearchPlan;
+  appliedFilters: RecommendFilters;
   assetWaitMs: number;
   embeddingMs: number;
   assetState: RecommendationAssetState;
@@ -154,33 +191,44 @@ export interface RecommendationSources {
 }
 
 /**
- * The `embedQuery` POST plus the two artifacts it has to be paired with. A
- * mutation, not a query: it is user-initiated and writes nothing to the cache,
- * and only the newest invocation drives the returned state.
+ * Parse once, compile into shared filters, then embed only the learning topic.
+ * Filter-only requests never call the embedding service. Mutations keep raw
+ * student text out of persistent query caches.
  */
 export function useRecommendationSources() {
   return useMutation({
-    mutationFn: async (subjectQuery: string): Promise<RecommendationSources> => {
+    mutationFn: async ({ text, filters, touched, profile }: { text: string; filters: RecommendFilters; touched: Set<string>; profile?: Profile }): Promise<RecommendationSources> => {
       const assetStarted = performance.now();
       const initialAssetState = typeof getRecommendationAssetState === "function"
         ? getRecommendationAssetState()
         : "network";
-      const embeddingStarted = performance.now();
       const assetPromise = preloadRecommendationAssets("search");
-      const assetWithTiming = assetPromise.then((assets) => ({
-        assets,
-        waitMs: performance.now() - assetStarted,
-      }));
-      const queryPromise = typeof embedQueryDetailed === "function"
+      const [{ assets, waitMs: assetWaitMs }, plan] = await Promise.all([
+        assetPromise.then((assets) => ({ assets, waitMs: performance.now() - assetStarted })),
+        text ? parseSearchPlan(text) : {
+          version: "manual", semanticQuery: "", filters: [], unsupported: [],
+          options: {
+            weekdays: [], sections: [], creditFilters: [], teachingLanguages: [], materialLanguages: [],
+            requiredElectiveFilters: [], divisions: [], courseTagFilters: [], assessmentStyle: [],
+          },
+        } satisfies SearchPlan,
+      ]);
+      const appliedFilters = applySearchPlan(filters, plan, touched, profile);
+      const subjectQuery = plan.semanticQuery.trim();
+      const embeddingStarted = performance.now();
+      const queryPromise = !subjectQuery ? Promise.resolve({
+        vector: undefined, weekly: undefined, queryCacheState: "unknown" as QueryCacheState, requestMs: 0,
+      }) : typeof embedQueryDetailed === "function"
         ? embedQueryDetailed(subjectQuery)
         : embedQuery(subjectQuery).then((vector) => ({
           vector,
+          weekly: undefined,
           modelVersion: "unknown",
           dimension: vector.length,
           queryCacheState: "unknown" as QueryCacheState,
           requestMs: performance.now() - embeddingStarted,
         }));
-      const [{ assets, waitMs: assetWaitMs }, query] = await Promise.all([assetWithTiming, queryPromise]);
+      const query = await queryPromise;
       const assetState = initialAssetState === "network" && assets.assetSource === "indexed_db"
         ? "indexed_db"
         : initialAssetState;
@@ -190,7 +238,11 @@ export function useRecommendationSources() {
         vectors: assets.vectors,
         dimension: assets.dimension,
         query: query.vector,
-        searchIndex: assets.searchIndex,
+        weeklyScores: checkedWeeklyScores(query.weekly, assets.manifest, assets.courseIds.length),
+        weeklyMatches: weeklyMatches(query.weekly, assets.courseIds),
+        embeddingInput: subjectQuery,
+        plan,
+        appliedFilters,
         assetWaitMs,
         embeddingMs: query.requestMs ?? performance.now() - embeddingStarted,
         assetState,

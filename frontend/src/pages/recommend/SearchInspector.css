@@ -1,0 +1,66 @@
+.search-inspector {
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  color: var(--surface-foreground);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.search-inspector summary {
+  padding: .85rem 1rem;
+  cursor: pointer;
+  font-weight: 700;
+}
+.search-inspector summary span {
+  margin-left: .4rem;
+  padding: .2rem .45rem;
+  border-radius: .4rem;
+  font-size: .75rem;
+  background: var(--default);
+  color: var(--muted);
+}
+.inspector-body { display: grid; gap: .85rem; padding: 0 1rem 1rem; }
+.inspector-body p, .inspector-body small { margin: 0; color: var(--muted); font-size: .875rem; }
+.inspector-body blockquote {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 1.125rem;
+  line-height: 2.1;
+}
+.inspector-body [data-kind="topic"] { --tone: var(--info, var(--accent)); }
+.inspector-body [data-kind="required"] { --tone: var(--success); }
+.inspector-body [data-kind="preference"] { --tone: var(--warning); }
+.inspector-body mark {
+  color: inherit;
+  background: color-mix(in oklab, var(--tone) 16%, transparent);
+  border-bottom: 2px solid var(--tone);
+  padding: .18em .1em;
+  box-decoration-break: clone;
+}
+.inspector-body dl { display: grid; gap: .75rem; margin: 0; }
+.inspector-body dl > div {
+  border-left: 3px solid var(--tone);
+  padding-inline-start: .7rem;
+  display: grid;
+  align-items: baseline;
+  gap: .25rem;
+  grid-template-columns: 5rem minmax(0, 1fr);
+}
+.inspector-body dt { font-weight: 700; }
+.inspector-body dd { margin: 0; line-height: 1.65; }
+.inspector-input {
+  display: flex;
+  gap: .5rem 1rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding: .7rem .85rem;
+  border-radius: .6rem;
+  background: var(--default);
+  color: var(--default-foreground);
+}
+.inspector-input code { white-space: pre-wrap; font-size: 1rem; }
+.inspector-body .inspector-note { border-inline-start: 3px solid var(--warning); padding-left: .7rem; }
+@media (max-width: 480px) {
+  .inspector-body dl > div { grid-template-columns: minmax(0, 1fr); }
+  .inspector-input { flex-direction: column; }
+}

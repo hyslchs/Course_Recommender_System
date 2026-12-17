@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   classifyRecommendationCategory,
   rankCourses,
-  reciprocalRankFusion,
+  rankCoursesWithDiagnostics,
+  countCourseCandidates,
   sameCourseFamily,
 } from "./recommendation";
 import type { Course, Profile } from "./types";
@@ -54,6 +55,41 @@ const courses = [
 ];
 
 describe("query-only recommendation ranking", () => {
+  it("combines whole and best weekly scores by embedding row before limiting results", () => {
+    const input = {
+      catalog: courses, courseIds: ["E", "R", "G", "X"],
+      vectors: new Float32Array([0.6, 0.8, 0.5, 0.6]), dimension: 1,
+      query: new Float32Array([1]), completed: [], dismissedIds: [],
+      weeklyScores: [1, 0, null, -0.5], includeUnknownSchedule: true,
+    };
+    const ranked = rankCourses(input);
+    expect(ranked.map(r => r.course.course_id)).toEqual(["E", "R", "G", "X"]);
+    [0.72, 0.56, 0.5, 0.27].forEach((score, i) => expect(ranked[i].score).toBeCloseTo(score));
+    expect(rankCourses({ ...input, selectionLimit: 1 })[0].course.course_id).toBe("E");
+    expect(rankCourses({ ...input, dismissedIds: ["E"] })[0].course.course_id).toBe("R");
+    expect(rankCourses({ ...input, filterOnly: true }).map(r => r.score)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("filters before selecting the highest-ranked candidates", () => {
+    const catalog = Array.from({ length: 45 }, (_, index) => ({
+      ...course(`c${index}`, "資工", "選修", `課程${index}`),
+      meetings: [{ weekday: index === 44 ? 5 : 1, sections: ["D2"], week_pattern: "A" as const, room: "" }],
+    }));
+    const results = rankCourses({
+      catalog, courseIds: catalog.map((item) => item.course_id),
+      vectors: new Float32Array(catalog.map((_, index) => 1 - index / 100)), dimension: 1,
+      query: new Float32Array([1]), queryText: "程式", completed: [], dismissedIds: [],
+      preferredWeekdays: [5], includeNonPreferredWeekdays: false,
+    });
+    expect(results.map((item) => item.course.course_id)).toEqual(["c44"]);
+    const filtered = rankCourses({
+      catalog, courseIds: catalog.map((item) => item.course_id),
+      vectors: new Float32Array(45), dimension: 1, filterOnly: true,
+      completed: [], dismissedIds: [], preferredWeekdays: [5], includeNonPreferredWeekdays: false,
+    });
+    expect(filtered.map((item) => item.course.course_id)).toEqual(["c44"]);
+    expect(filtered[0].reasons[0]).toBe("符合目前篩選條件");
+  });
   it("classifies courses using the student's official department", () => {
     expect(courses.map((item) => classifyRecommendationCategory(item, profile))).toEqual([
       "home_required",
@@ -459,7 +495,7 @@ describe("query-only recommendation ranking", () => {
     expect(rankCourses({ ...input, includeUnknownStudyLevel: true })).toHaveLength(2);
   });
 
-  it("gives an exact Python title match the best query-only rank", () => {
+  it("does not boost a title match over the more similar course vector", () => {
     const pythonProfile: Profile = { ...profile, department: "圖資", grade: 3 };
     const pythonCourses = [
       course("reader", "圖資", "必修", "讀者服務"),
@@ -470,7 +506,7 @@ describe("query-only recommendation ranking", () => {
     const results = rankCourses({
       catalog: pythonCourses,
       courseIds: pythonCourses.map((item) => item.course_id),
-      vectors: new Float32Array([0.8, 0.84, 0.82, 0.89]),
+      vectors: new Float32Array([0.8, 0.84, 0.92, 0.89]),
       dimension: 1,
       query: new Float32Array([1]),
       queryText: "Python",
@@ -479,7 +515,9 @@ describe("query-only recommendation ranking", () => {
       dismissedIds: [],
       scheduledCourses: [],
     });
-    expect(results[0].course.course_id).toBe("python");
+    expect(results[0].course.course_id).toBe("ai");
+    expect(results[0].score).toBeCloseTo(0.92);
+    expect(results[0].reasons.join(" ")).not.toContain("課名");
     expect(results[0].reasons.some((reason) => reason.includes("Python"))).toBe(true);
   });
 
@@ -633,7 +671,7 @@ describe("query-only recommendation ranking", () => {
     expect(sameCourseFamily(morning, afternoon)).toBe(true);
   });
 
-  it("uses MMR to place a relevant but different topic ahead of a near-duplicate topic", () => {
+  it("keeps the two most similar topics adjacent without a diversity penalty", () => {
     const analysisLab = course("analysis-lab", "食科", "選修", "食品分析實驗");
     const instrumentalAnalysis = course("instrumental", "食科", "選修", "食品儀器分析");
     const foodSafety = course("food-safety", "食科", "選修", "食品安全管理");
@@ -651,20 +689,32 @@ describe("query-only recommendation ranking", () => {
       completed: [],
       dismissedIds: [],
       scheduledCourses: [],
-      diversityLambda: 0.78,
     });
     expect(results.map((item) => item.course.course_id)).toEqual([
       "analysis-lab",
-      "food-safety",
       "instrumental",
+      "food-safety",
     ]);
   });
 
-  it("fuses dense and sparse rankings without score-scale weights", () => {
-    const scores = reciprocalRankFusion(["reader", "ai", "python"], ["ai", "python", "reader"]);
-    expect([...scores.keys()]).toEqual(["reader", "ai", "python"]);
-    expect(scores.get("ai")).toBeGreaterThan(scores.get("reader")!);
-    expect(scores.get("ai")).toBeGreaterThan(scores.get("python")!);
+  it("breaks ties by catalog order and retains later sections beyond the result limit", () => {
+    const catalog = [
+      course("first", "資工", "選修", "程式設計"),
+      course("other", "資工", "選修", "資訊導論"),
+      course("late", "資工", "選修", "程式設計"),
+    ];
+    const input = {
+      catalog, courseIds: ["late", "other", "first"],
+      vectors: new Float32Array([0.2, 0.8, 0.8]), dimension: 1,
+      query: new Float32Array([1]), completed: [], dismissedIds: [], selectionLimit: 1,
+    };
+    const { recommendations, candidateCount } = rankCoursesWithDiagnostics(input);
+    expect(candidateCount).toBe(3);
+    expect(countCourseCandidates(input)).toBe(3);
+    expect(recommendations).toHaveLength(1);
+    expect(recommendations[0].course.course_id).toBe("first");
+    expect(recommendations[0].alternatives?.[0].course_id).toBe("late");
+    expect(rankCourses({ ...input, selectionLimit: 0 })).toEqual([]);
   });
 });
 

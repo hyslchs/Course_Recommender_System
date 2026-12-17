@@ -15,6 +15,7 @@ from typing import Any, Iterable, Protocol
 import numpy as np
 import orjson
 
+from .departments import resolve_department_by_course_number
 from .eligibility import (
     base_eligibility_status,
     extract_eligibility_rules,
@@ -81,6 +82,7 @@ SEARCH_K1 = 1.2
 SEARCH_B = 0.75
 CATALOG_SUMMARY_FIELDS = (
     "course_id",
+    "has_outline",
     "ava_no",
     "name_zh",
     "name_en",
@@ -664,6 +666,41 @@ def build_artifacts(
     return manifest
 
 
+def _resolve_catalog_department(course: dict[str, Any]) -> None:
+    """Apply the same evidence rules to pre-existing catalogs and canonical rows."""
+    match = course.get("department_match") or {}
+    if match.get("status") != "ambiguous" or course.get("department_identity") or course.get("department_code"):
+        return
+    if any(course.get(field) for field in ("official_department_label", "official_department_name_zh", "official_department_type")):
+        return
+    resolved = resolve_department_by_course_number(
+        match,
+        ava_no=course.get("ava_no"),
+        joint_ava_no=course.get("joint_ava_no"),
+        division_code=course.get("division_code"),
+        division=course.get("division"),
+        raw_department=course.get("raw_department"),
+        audience_department=course.get("audience_department") or course.get("department"),
+        grade=course.get("grade") or course.get("audience_grade"),
+        class_group=course.get("class_group"),
+    )
+    if not resolved:
+        return
+    code = resolved["official_department_code"]
+    department_type = resolved["official_department_type"]
+    course.update(
+        department_match=resolved,
+        department_code=code,
+        department_identity=_department_identity(
+            division_code=course["division_code"], department_code=code, department_type=department_type,
+        ),
+        department_display=resolved["official_department_label"] or course.get("raw_department"),
+        official_department_name_zh=resolved["official_department_name_zh"],
+        official_department_label=resolved["official_department_label"],
+        official_department_type=department_type,
+    )
+
+
 def normalize_catalog_course_schema(
     course: dict[str, Any], *, recompute_study_level: bool = False
 ) -> dict[str, Any]:
@@ -675,6 +712,7 @@ def normalize_catalog_course_schema(
     """
 
     normalized = dict(course)
+    _resolve_catalog_department(normalized)
     raw_department = normalized.get("raw_department") or normalized.get("department")
     division = normalized.get("division")
     organization = {
@@ -849,8 +887,9 @@ def build_catalog_course(record: dict[str, Any]) -> dict[str, Any]:
         department_code=department_code,
         department_type=department_type,
     )
-    return {
+    catalog_course = {
         "course_id": str(course.get("course_id") or ""),
+        "has_outline": (record.get("source") or {}).get("system") != "fju_sis",
         "ava_no": course.get("ava_no"),
         "name_zh": course.get("name_zh"),
         "name_en": course.get("name_en"),
@@ -904,6 +943,11 @@ def build_catalog_course(record: dict[str, Any]) -> dict[str, Any]:
         "eligibility_rules": rules,
         "source_url": (record.get("source") or {}).get("source_url"),
     }
+    # Preserve contradictory joint numbers across later schema normalization.
+    if course.get("joint_ava_no") and course["joint_ava_no"] != course.get("ava_no"):
+        catalog_course["joint_ava_no"] = course["joint_ava_no"]
+    _resolve_catalog_department(catalog_course)
+    return catalog_course
 
 
 def _catalog_relations(outline: dict[str, Any]) -> list[dict[str, str]]:
@@ -1243,6 +1287,10 @@ def _dataset_tag_from_artifact_dir(artifacts_dir: Path) -> str | None:
 
 
 def _canonical_source_for_artifact(artifacts_dir: Path) -> Path:
+    # Immutable semester bundles keep the paired source beside vector/.
+    paired = list((artifacts_dir.parent / "canonical").glob("course_outlines_*.jsonl"))
+    if len(paired) == 1 and artifacts_dir.name == "vector":
+        return paired[0]
     configured = os.environ.get("FJU_RECOMMENDER_CANONICAL_JSONL")
     if configured:
         return Path(configured)

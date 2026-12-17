@@ -1,0 +1,82 @@
+.recommendation-scope {
+  container: recommendation-scope / inline-size;
+  width: 100%;
+  min-width: 0;
+  grid-column: 1 / -1;
+  color: var(--surface-foreground);
+  font-size: .9375rem;
+}
+
+.recommendation-scope .scope-row,
+.recommendation-scope .scope-options {
+  display: grid;
+  align-items: center;
+  column-gap: .75rem;
+}
+
+.recommendation-scope .scope-heading {
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+}
+
+.recommendation-scope .scope-help-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--muted);
+}
+
+.recommendation-scope .scope-help-button svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.recommendation-scope .scope-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.recommendation-scope .switch {
+  --switch-control-bg: var(--border-strong);
+}
+
+.recommendation-scope .switch__content {
+  width: 100%;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: .5rem;
+}
+
+.recommendation-scope .switch__content .label {
+  color: inherit;
+  font-size: .9375rem;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.recommendation-scope .scope-help {
+  margin-bottom: .5rem;
+  padding: .5rem .75rem;
+  border-inline-start: 2px solid var(--border-strong);
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+.recommendation-scope .scope-help p {
+  margin: 0;
+}
+
+.recommendation-scope .scope-help p + p {
+  margin-top: .35rem;
+}
+
+@container recommendation-scope (min-width: 36rem) {
+  .recommendation-scope .scope-options {
+    grid-template-columns: 1fr 1.4fr 1fr 1fr;
+  }
+}
+
+@container recommendation-scope (min-width: 44rem) {
+  .recommendation-scope .scope-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}

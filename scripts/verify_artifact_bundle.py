@@ -210,7 +210,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     bundle = Path(args.bundle) if args.bundle else None
     artifact_dir = args.artifact_dir or (bundle / "vector" if bundle else None)
-    canonical = args.canonical or (bundle / "canonical" / "course_outlines_1151.jsonl" if bundle else None)
+    canonical = args.canonical
+    if not canonical and bundle:
+        sources = list((bundle / "canonical").glob("course_outlines_*.jsonl"))
+        if len(sources) != 1:
+            parser.error("bundle needs exactly one semester canonical file")
+        canonical = sources[0]
     lock = args.lock or (bundle / "bundle-lock.json" if bundle else None)
     if not artifact_dir or not canonical or not lock:
         parser.error("provide --bundle or all of --artifact-dir, --canonical, and --lock")

@@ -1,6 +1,7 @@
 import { evaluateEligibility, courseConflicts, inferCourseStudyLevel, meetingsConflict, studyLevelsMatch } from "./eligibility";
+import { matchesScope } from "./recommendationScope";
 import { sameDepartment } from "./department";
-import { buildSearchIndex, scoreLexically, type LexicalMatch, type SearchIndex } from "./search";
+import { completedCourseIds, semanticCandidate } from "./semester";
 import { matchesAdvancedCourseFilters, matchesRequiredElectiveFilters, type AdvancedCourseFilters, type RequiredElectiveFilter } from "./courseFilters";
 import type {
   CompletedCourse,
@@ -11,7 +12,6 @@ import type {
   RecommendationCategory,
   RecommendationCategoryFilters,
   HardConstraints,
-  QueryAnalysis,
 } from "./types";
 
 export const recommendationCategoryLabels: Record<RecommendationCategory, string> = {
@@ -21,10 +21,10 @@ export const recommendationCategoryLabels: Record<RecommendationCategory, string
   external_department: "外系課程",
 };
 
-const RRF_K = 60;
-const RETRIEVAL_LIMIT = 200;
-const DEFAULT_MMR_LAMBDA = 0.78;
 const COURSE_FAMILY_SIMILARITY = 0.975;
+
+// v1.0 freezes phase 2 D. A missing weekly score keeps the full course score.
+export const RECOMMENDATION_ALGORITHM = Object.freeze({ version: "v1.0", whole: 0.7, weeklyMax: 0.3 });
 
 export type TimeOfDayFilter = "all" | "daytime" | "evening" | "weekday_evening_or_saturday";
 export interface FilterEvidenceLabels {
@@ -39,22 +39,6 @@ export function classifyRecommendationCategory(course: CourseSummary, profile?: 
   if (isSameDepartment && course.required_elective_name !== "通識") return "home_elective";
   if (course.required_elective_name === "通識") return "general_education";
   return "external_department";
-}
-
-export function reciprocalRankFusion(
-  denseRankedIds: string[],
-  sparseRankedIds: string[],
-  k = RRF_K,
-): Map<string, number> {
-  const scores = new Map<string, number>();
-  const addRanks = (rankedIds: string[]) => {
-    rankedIds.forEach((courseId, index) => {
-      scores.set(courseId, (scores.get(courseId) ?? 0) + 1 / (k + index + 1));
-    });
-  };
-  addRanks(denseRankedIds);
-  addRanks(sparseRankedIds);
-  return scores;
 }
 
 const dot = (a: Float32Array, b: Float32Array): number => {
@@ -148,21 +132,6 @@ export function sameCourseFamily(
   );
 }
 
-function groupCourseFamilies<T extends { course: CourseSummary; vector: Float32Array }>(items: T[]): T[][] {
-  const groups: T[][] = [];
-  for (const item of items) {
-    const group = groups.find((candidate) => sameCourseFamily(
-      candidate[0].course,
-      item.course,
-      candidate[0].vector,
-      item.vector,
-    ));
-    if (group) group.push(item);
-    else groups.push([item]);
-  }
-  return groups;
-}
-
 function eligibilityPriority(status: Recommendation["eligibility"]): number {
   return {
     eligible_confirmed: 0,
@@ -170,66 +139,6 @@ function eligibilityPriority(status: Recommendation["eligibility"]): number {
     needs_confirmation: 2,
     blocked_confirmed: 3,
   }[status];
-}
-
-function selectWithMmr<T extends { relevance: number; vector: Float32Array; originalRank: number }>(
-  candidates: T[],
-  limit: number,
-  lambda = DEFAULT_MMR_LAMBDA,
-  seed: T[] = [],
-): T[] {
-  const remaining = [...candidates];
-  const selectedForSimilarity = [...seed];
-  const output: T[] = [];
-  while (remaining.length && output.length < limit) {
-    let bestIndex = 0;
-    let bestScore = Number.NEGATIVE_INFINITY;
-    for (let index = 0; index < remaining.length; index += 1) {
-      const candidate = remaining[index];
-      const redundancy = selectedForSimilarity.length
-        ? Math.max(...selectedForSimilarity.map((item) => Math.max(0, cosine(candidate.vector, item.vector))))
-        : 0;
-      const score = lambda * candidate.relevance - (1 - lambda) * redundancy;
-      const incumbent = remaining[bestIndex];
-      if (score > bestScore || (score === bestScore && candidate.originalRank < incumbent.originalRank)) {
-        bestScore = score;
-        bestIndex = index;
-      }
-    }
-    const next = remaining.splice(bestIndex, 1)[0];
-    output.push(next);
-    selectedForSimilarity.push(next);
-  }
-  return output;
-}
-
-function fieldLabel(field: string): string {
-  return {
-    title: "課名",
-    objective: "課程目標",
-    weekly_progress: "每週進度",
-    prerequisite: "先修條件",
-    materials: "教材",
-    skills: "技能標籤",
-  }[field] ?? field;
-}
-
-function queryReasons(
-  queryText: string,
-  lexical: LexicalMatch,
-  denseRank: number | undefined,
-  sparseRank: number | undefined,
-): string[] {
-  const topic = queryText ? `「${queryText}」` : "你搜尋的主題";
-  const reasons = [`這堂課和${topic}相關`];
-  if (lexical.exactTitle) reasons.push(`課名就是你搜尋的${topic}`);
-  else if (lexical.matchedTerms.length) reasons.push(`課名包含${topic}這個關鍵字`);
-  const matchedFields = lexical.matchedFields
-    .filter((field) => field !== "title")
-    .map(fieldLabel)
-    .slice(0, 2);
-  if (matchedFields.length) reasons.push(`課綱的「${[...new Set(matchedFields)].join("、")}」也提到這個主題`);
-  return reasons;
 }
 
 function advancedFilterReasons(
@@ -261,7 +170,7 @@ function advancedFilterReasons(
   const assessment = matchedWeighted(course.assessments, filters.assessmentMethodIds, filters.assessmentMethodCriterion)[0];
   if (assessment) reasons.push(`${labels.assessment?.[assessment.id] ?? assessment.label ?? assessment.id} ${assessment.percent}%`);
   if (filters.assessmentStyle !== "all") reasons.push({
-    no_exams: "無考試評量",
+    no_exams: "官方評量未列入考試",
     exam: "考試為主要評量",
     writing: "作業寫作為主要評量",
     presentation: "發表合作為主要評量",
@@ -287,14 +196,15 @@ function advancedFilterReasons(
   return reasons.slice(0, 4);
 }
 
-function rankSingleCourses(input: {
+interface RankingInput {
+  filterOnly?: boolean;
+  weeklyScores?: (number | null)[];
   catalog: CourseSummary[];
   courseIds: string[];
   vectors: Float32Array;
   dimension: number;
   query?: Float32Array;
   queryText?: string;
-  searchIndex?: SearchIndex;
   profile?: Profile;
   categoryFilters?: RecommendationCategoryFilters;
   courseTagFilters?: string[];
@@ -314,18 +224,13 @@ function rankSingleCourses(input: {
   studyLevelFilter?: Profile["studyLevel"];
   includeUnknownStudyLevel?: boolean;
   hardConstraints?: HardConstraints;
-  queryAnalysis?: QueryAnalysis;
-  intentVectors?: Record<string, Float32Array>;
   selectionLimit?: number;
-  diversityLambda?: number;
-  onCandidateCount?: (count: number) => void;
-  diagnosticsOnly?: boolean;
-}): Recommendation[] {
-  if (!input.query) return [];
-  const queryText = input.queryText?.trim() ?? "";
+}
+
+function eligibleCourses(input: RankingInput) {
+  if (!input.query && !input.filterOnly) return [];
   const rowById = new Map(input.courseIds.map((id, row) => [id, row]));
-  const searchIndex = input.searchIndex ?? buildSearchIndex(input.catalog);
-  const completedIds = new Set(input.completed.map((item) => item.courseId));
+  const completedIds = completedCourseIds(input.completed);
   const completedNames = new Set(input.completed.map((item) => item.courseName));
   const dismissed = new Set(input.dismissedIds);
   const categoryFilters = input.categoryFilters ?? [];
@@ -335,7 +240,9 @@ function rankSingleCourses(input: {
   const preferredWeekdays = input.preferredWeekdays ?? input.profile?.preferredWeekdays ?? [];
   const scheduledCourses = input.scheduledCourses ?? input.lockedCourses ?? [];
 
-  const candidates = input.catalog.flatMap((course, order) => {
+  return input.catalog.flatMap((course, order) => {
+    if (!semanticCandidate(course, input.filterOnly)) return [];
+    if (input.advancedFilters && !matchesScope(course, input.advancedFilters, input.profile)) return [];
     const row = rowById.get(course.course_id);
     if (row === undefined || completedIds.has(course.course_id) || dismissed.has(course.course_id)) return [];
     const eligibility = evaluateEligibility(course, input.profile, completedNames);
@@ -365,153 +272,86 @@ function rankSingleCourses(input: {
     if (input.hardConstraints && !matchesHardConstraints(course, input.hardConstraints)) return [];
     const category = classifyRecommendationCategory(course, input.profile);
     if (categoryFilters.length > 0 && !categoryFilters.includes(category)) return [];
-    if (categoryFilters.length === 0 && !matchesRequiredElectiveFilters(course, requiredElectiveFilters)) return [];
+    if ((!categoryFilters.length || input.advancedFilters?.includeHigherGrades !== undefined) && !matchesRequiredElectiveFilters(course, requiredElectiveFilters)) return [];
 
-    const lexical = queryText
-      ? scoreLexically(searchIndex, course, queryText)
-      : { score: 0, titleMatch: 0, exactTitle: false, matchedTerms: [], matchedFields: [] };
-    return [{
-      course,
-      order,
-      vector: vectorAt(input.vectors, row, input.dimension),
-      denseScore: dot(vectorAt(input.vectors, row, input.dimension), input.query!),
-      lexical,
-      eligibility: eligibility.status,
-      category,
-    }];
+    return [{ course, order, row, eligibility: eligibility.status, category }];
   });
-  input.onCandidateCount?.(candidates.length);
-  if (input.diagnosticsOnly) return [];
+}
 
-  const denseRanked = [...candidates]
-    .sort((a, b) => b.denseScore - a.denseScore || a.order - b.order)
-    .slice(0, RETRIEVAL_LIMIT)
-    .map((item) => item.course.course_id);
-  const sparseRanked = [...candidates]
-    .filter((item) => item.lexical.score > 0)
-    .sort((a, b) => Number(b.lexical.exactTitle) - Number(a.lexical.exactTitle)
-      || b.lexical.score - a.lexical.score
-      || b.lexical.titleMatch - a.lexical.titleMatch
-      || a.order - b.order)
-    .slice(0, RETRIEVAL_LIMIT)
-    .map((item) => item.course.course_id);
-  const rrfScores = reciprocalRankFusion(denseRanked, sparseRanked);
-  const denseRanks = new Map(denseRanked.map((courseId, index) => [courseId, index + 1]));
-  const sparseRanks = new Map(sparseRanked.map((courseId, index) => [courseId, index + 1]));
-  const ranked = candidates
-    .filter((item) => rrfScores.has(item.course.course_id))
-    .sort((a, b) => (rrfScores.get(b.course.course_id)! - rrfScores.get(a.course.course_id)!)
-      || b.denseScore - a.denseScore
-      || b.lexical.score - a.lexical.score
-      || a.order - b.order);
+export function countCourseCandidates(input: RankingInput): number {
+  return eligibleCourses(input).length;
+}
 
-  const families = groupCourseFamilies(ranked).map((members) => {
-    const orderedMembers = [...members].sort((left, right) => (
-      eligibilityPriority(left.eligibility) - eligibilityPriority(right.eligibility)
-      || Number(!sameDepartment(left.course, input.profile)) - Number(!sameDepartment(right.course, input.profile))
-      || ranked.indexOf(left) - ranked.indexOf(right)
-    ));
-    const representative = orderedMembers[0];
-    const bestRankedMember = members[0];
-    const score = Math.max(...members.map((item) => rrfScores.get(item.course.course_id) ?? 0));
+export function rankCourses(input: RankingInput): Recommendation[] {
+  return rankCoursesWithDiagnostics(input).recommendations;
+}
+
+export function rankCoursesWithDiagnostics(input: RankingInput): {
+  recommendations: Recommendation[];
+  candidateCount: number;
+} {
+  const candidates = eligibleCourses(input);
+  const query = input.filterOnly ? undefined : input.query;
+  const ranked = candidates.map((item) => {
+    if (!query) return { ...item, score: 0 };
+    const whole = dot(vectorAt(input.vectors, item.row, input.dimension), query);
+    const weekly = input.weeklyScores?.[item.row];
+    // Phase 2 D. Preserve the experiment's float32 tie behavior and empty-week fallback.
+    const score = weekly == null ? whole : Math.fround(
+      RECOMMENDATION_ALGORITHM.whole * whole + RECOMMENDATION_ALGORITHM.weeklyMax * weekly,
+    );
+    return { ...item, score };
+  });
+  if (query) ranked.sort((a, b) => b.score - a.score || a.order - b.order);
+
+  // Only compare offerings with the same normalized title. Keep scanning after
+  // the display limit so later sections can still appear as alternatives.
+  type Family = typeof ranked;
+  const families: Family[] = [];
+  const byTitle = new Map<string, Family[]>();
+  const limit = input.selectionLimit ?? 20;
+  for (const item of ranked) {
+    const key = normalizeFamilyText(item.course.name_zh);
+    const bucket = byTitle.get(key);
+    const family = bucket?.find(([first]) => sameCourseFamily(first.course, item.course));
+    if (family) {
+      family.push(item);
+    } else if (families.length < limit) {
+      const group = [item];
+      families.push(group);
+      if (bucket) bucket.push(group);
+      else byTitle.set(key, [group]);
+    }
+  }
+
+  const topic = input.queryText?.trim();
+  const reasonsFor = (course: CourseSummary) => {
+    const evidence = advancedFilterReasons(course, input.advancedFilters, input.filterEvidenceLabels);
+    if (!query) return ["符合目前篩選條件", ...evidence];
+    if (input.weeklyScores) return evidence;
+    return [...evidence, topic ? `依「${topic}」的整體課程相似度排序` : "依整體課程相似度排序"];
+  };
+  const recommendations = families.map((members) => {
+    // The strongest vector sets the family's rank. Personal preferences can
+    // change which section is shown without moving the family.
+    const score = members[0].score;
+    if (query && input.profile && members.length > 1) {
+      members.sort((a, b) =>
+        eligibilityPriority(a.eligibility) - eligibilityPriority(b.eligibility)
+        || Number(sameDepartment(b.course, input.profile)) - Number(sameDepartment(a.course, input.profile)));
+    }
+    const [first, ...others] = members;
     return {
-      representative,
-      alternatives: orderedMembers.slice(1).map((item) => item.course),
+      course: first.course,
+      alternatives: others.map((item) => item.course),
       score,
-      relevance: normalizedRrf(score),
-      vector: bestRankedMember.vector,
-      originalRank: ranked.indexOf(bestRankedMember),
+      eligibility: first.eligibility,
+      category: first.category,
+      reasons: reasonsFor(first.course),
+      alternativeReasons: Object.fromEntries(others.map(({ course }) => [course.course_id, reasonsFor(course)])),
     };
   });
-  const selected = selectWithMmr(
-    families,
-    input.selectionLimit ?? 20,
-    input.diversityLambda,
-  );
-
-  return selected.map((family) => {
-    const item = family.representative;
-    return {
-      course: item.course,
-      alternatives: family.alternatives,
-      score: family.score,
-      eligibility: item.eligibility,
-      category: item.category,
-      reasons: [
-        ...advancedFilterReasons(item.course, input.advancedFilters, input.filterEvidenceLabels),
-        ...queryReasons(queryText, item.lexical, denseRanks.get(item.course.course_id), sparseRanks.get(item.course.course_id)),
-      ],
-    };
-  });
-}
-
-export function rankCourses(input: {
-  catalog: CourseSummary[];
-  courseIds: string[];
-  vectors: Float32Array;
-  dimension: number;
-  query?: Float32Array;
-  queryText?: string;
-  searchIndex?: SearchIndex;
-  profile?: Profile;
-  categoryFilters?: RecommendationCategoryFilters;
-  courseTagFilters?: string[];
-  creditFilters?: number[];
-  requiredElectiveFilters?: RequiredElectiveFilter[];
-  completed: CompletedCourse[];
-  dismissedIds: string[];
-  scheduledCourses?: CourseSummary[];
-  scheduledMeetings?: CourseSummary["meetings"];
-  lockedCourses?: CourseSummary[];
-  preferredWeekdays?: number[];
-  includeNonPreferredWeekdays?: boolean;
-  timeOfDayFilter?: TimeOfDayFilter;
-  advancedFilters?: AdvancedCourseFilters;
-  filterEvidenceLabels?: FilterEvidenceLabels;
-  includeUnknownSchedule?: boolean;
-  studyLevelFilter?: Profile["studyLevel"];
-  includeUnknownStudyLevel?: boolean;
-  queryAnalysis?: QueryAnalysis;
-  intentVectors?: Record<string, Float32Array>;
-  hardConstraints?: HardConstraints;
-  diversityLambda?: number;
-}): Recommendation[] {
-  const analysis = input.queryAnalysis;
-  if (!analysis || analysis.relation === "FALLBACK") {
-    return rankSingleCourses(input);
-  }
-  if (analysis.relation === "SINGLE") {
-    const hasSemanticExclusion = analysis.exclusions.some((part) => !part.metadataConstraint);
-    if (hasSemanticExclusion) return rankCompoundCourses({ ...input, queryAnalysis: analysis });
-    const hasExclusion = analysis.exclusions.length > 0;
-    const queryText = (analysis.unsupportedConditions.length || hasExclusion) && analysis.goals.length
-      ? analysis.goals.map((part) => part.text).join(" ")
-      : input.queryText;
-    return rankSingleCourses({ ...input, queryText });
-  }
-  return rankCompoundCourses({ ...input, queryAnalysis: analysis });
-}
-
-export function rankCoursesWithDiagnostics(
-  input: Parameters<typeof rankCourses>[0],
-): { recommendations: Recommendation[]; candidateCount: number } {
-  let candidateCount = 0;
-  const recommendations = rankCourses({
-    ...input,
-    onCandidateCount: (count: number) => { candidateCount = count; },
-  } as Parameters<typeof rankCourses>[0]);
-  return { recommendations, candidateCount };
-}
-
-export function countCourseCandidates(input: Parameters<typeof rankCourses>[0]): number {
-  let candidateCount = 0;
-  rankSingleCourses({
-    ...input,
-    queryAnalysis: undefined,
-    diagnosticsOnly: true,
-    onCandidateCount: (count: number) => { candidateCount = count; },
-  });
-  return candidateCount;
+  return { recommendations, candidateCount: candidates.length };
 }
 
 function matchesHardConstraints(course: CourseSummary, constraints: HardConstraints): boolean {
@@ -534,141 +374,6 @@ function matchesHardConstraints(course: CourseSummary, constraints: HardConstrai
   if (constraints.teacher && course.teacher !== constraints.teacher) return false;
   if (constraints.excludedTeacher && course.teacher === constraints.excludedTeacher) return false;
   return true;
-}
-
-function normalizedRrf(score: number): number {
-  return score / (2 / (RRF_K + 1));
-}
-
-function rankCompoundCourses(input: Parameters<typeof rankSingleCourses>[0] & { queryAnalysis: QueryAnalysis; intentVectors?: Record<string, Float32Array> }): Recommendation[] {
-  const analysis = input.queryAnalysis;
-  const positiveQueryText = [...analysis.goals, ...analysis.contexts].map((part) => part.text).join(" ").trim() || analysis.rawQuery;
-  const base = rankSingleCourses({ ...input, queryText: positiveQueryText, queryAnalysis: undefined });
-  const index = input.searchIndex ?? buildSearchIndex(input.catalog);
-  const vectorsById = new Map(input.courseIds.map((id, row) => [id, vectorAt(input.vectors, row, input.dimension)]));
-  const baseById = new Map(base.map((item) => [item.course.course_id, item]));
-  const goalResults = analysis.goals.map((goal) => {
-    const query = input.intentVectors?.[goal.id] ?? input.query;
-    if (!query) return { goal, results: [] as Recommendation[] };
-    return {
-      goal,
-      results: rankSingleCourses({ ...input, query, queryText: goal.text, queryAnalysis: undefined, selectionLimit: 30 }),
-    };
-  });
-  const contextResults = analysis.contexts.map((context) => {
-    const query = input.intentVectors?.[context.id];
-    return query ? rankSingleCourses({ ...input, query, queryText: context.text, queryAnalysis: undefined, selectionLimit: 30 }) : [];
-  });
-  const goalMaps = goalResults.map(({ results }) => new Map(results.map((item, index) => [item.course.course_id, { item, rank: index + 1 }])));
-  const contextMaps = contextResults.map((results) => new Map(results.map((item, index) => [item.course.course_id, { item, rank: index + 1 }])));
-  const exclusionVectors = analysis.exclusions.filter((part) => !part.metadataConstraint).map((part) => input.intentVectors?.[part.id]).filter((value): value is Float32Array => Boolean(value));
-  const exclusionText = analysis.exclusions.filter((part) => !part.metadataConstraint).map((part) => part.text).join(" ");
-  const candidates = new Set<string>([
-    ...base.map((item) => item.course.course_id),
-    ...goalResults.flatMap(({ results }) => results.map((item) => item.course.course_id)),
-    ...contextResults.flatMap((results) => results.map((item) => item.course.course_id)),
-  ]);
-  const scored = [...candidates].map((courseId) => {
-    const course = input.catalog.find((item) => item.course_id === courseId)!;
-    const baseItem = baseById.get(courseId);
-    const goalScores = goalMaps.map((map) => {
-      const match = map.get(courseId);
-      return match ? normalizedRrf(match.item.score) : 0;
-    });
-    const contextScores = contextMaps.map((map) => {
-      const match = map.get(courseId);
-      return match ? normalizedRrf(match.item.score) : 0;
-    });
-    const baseScore = baseItem ? normalizedRrf(baseItem.score) : 0;
-    const exclusionMean = exclusionVectors.length && vectorsById.has(courseId)
-      ? exclusionVectors.reduce((sum, vector) => sum + Math.max(0, dot(vectorsById.get(courseId)!, vector)), 0) / exclusionVectors.length
-      : exclusionText && index ? Math.min(1, scoreLexically(index, course, exclusionText).score) : 0;
-    const softContextMean = contextScores.length ? contextScores.reduce((sum, value) => sum + value, 0) / contextScores.length : 0;
-    const goalMean = goalScores.length ? goalScores.reduce((sum, value) => sum + value, 0) / goalScores.length : 0;
-    const qualified = (map: Map<string, { item: Recommendation; rank: number }>, queryText: string): boolean => {
-      const match = map.get(courseId);
-      if (!match) return false;
-      const lexical = scoreLexically(index, course, queryText);
-      const lexicalQualified = lexical.exactTitle || lexical.titleMatch >= 0.30 || lexical.score >= 0.18;
-      const denseQualified = match.rank <= 30 && (vectorsById.has(courseId) && input.intentVectors?.[analysis.goals.find((goal) => goal.text === queryText)?.id ?? ""]
-        ? dot(vectorsById.get(courseId)!, input.intentVectors?.[analysis.goals.find((goal) => goal.text === queryText)?.id ?? ""]!) >= 0.45
-        : true);
-      return lexicalQualified || denseQualified;
-    };
-    const qualifiedGoals = goalMaps.map((map, index) => qualified(map, analysis.goals[index]?.text ?? ""));
-    const requiredContexts = analysis.contexts.filter((context) => context.required).map((context, index) => qualified(contextMaps[index] ?? new Map(), context.text));
-    const allAspects = [...qualifiedGoals, ...requiredContexts];
-    const intersectionScore = allAspects.length ? 0.60 * Math.min(...allAspects.map((value, index) => value ? 1 : (index < goalScores.length ? goalScores[index] : contextScores[index - goalScores.length] ?? 0))) + 0.40 * ([...goalScores, ...contextScores].reduce((sum, value) => sum + value, 0) / Math.max(1, goalScores.length + contextScores.length)) : 0;
-    const score = analysis.relation === "FILTER_ONLY"
-      ? baseScore - 0.25 * exclusionMean
-      : analysis.relation === "INTERSECTION"
-      ? 0.35 * baseScore + 0.65 * intersectionScore + 0.10 * softContextMean - 0.25 * exclusionMean
-      : 0.45 * baseScore + 0.45 * goalMean + 0.10 * softContextMean - 0.25 * exclusionMean;
-    return {
-      course,
-      score,
-      baseItem,
-      goalScores,
-      qualifiedGoals,
-      intersectionScore,
-      allAspects,
-      vector: vectorsById.get(courseId)!,
-    };
-  }).filter((item) => item.baseItem || item.goalScores.some((value) => value > 0));
-  scored.sort((left, right) => right.score - left.score || left.course.name_zh.localeCompare(right.course.name_zh, "zh-Hant"));
-
-  const families = groupCourseFamilies(scored).map((members, originalRank) => {
-    const representative = members[0];
-    const alternatives = [
-      ...members.slice(1).map((item) => item.course),
-      ...members.flatMap((item) => item.baseItem?.alternatives ?? []),
-    ].filter((course, index, values) => (
-      course.course_id !== representative.course.course_id
-      && values.findIndex((candidate) => candidate.course_id === course.course_id) === index
-    ));
-    return {
-      ...representative,
-      alternatives,
-      relevance: Math.max(0, Math.min(1, representative.score)),
-      originalRank,
-    };
-  });
-
-  const coverageSelected: typeof families = [];
-  if (analysis.relation === "COVERAGE") {
-    for (let goalIndex = 0; goalIndex < goalMaps.length; goalIndex += 1) {
-      const candidate = families.find((item) => (
-        item.qualifiedGoals[goalIndex]
-        && !coverageSelected.some((selected) => selected.course.course_id === item.course.course_id)
-      ));
-      if (candidate) coverageSelected.push(candidate);
-    }
-  }
-  const remaining = families.filter((item) => !coverageSelected.includes(item));
-  const selected = [
-    ...coverageSelected,
-    ...selectWithMmr(
-      remaining,
-      Math.max(0, 20 - coverageSelected.length),
-      input.diversityLambda,
-      coverageSelected,
-    ),
-  ];
-  const hasJointMatch = analysis.relation === "INTERSECTION" && selected.some((item) => item.allAspects.length > 0 && item.allAspects.every(Boolean));
-  return selected.slice(0, 20).map((item) => {
-    const reasons = [...(item.baseItem?.reasons ?? ["這堂課符合你部分的需求"])];
-    if (analysis.relation === "COVERAGE") reasons.push(`符合你的 ${item.qualifiedGoals.filter(Boolean).length}/${analysis.goals.length} 項需求`);
-    if (analysis.relation === "INTERSECTION" && item.allAspects.every(Boolean)) reasons.push("同時符合你設定的條件");
-    if (analysis.relation === "INTERSECTION" && !hasJointMatch) reasons.unshift("目前還沒有單一課程能符合所有條件；這堂先符合部分需求");
-    return {
-      course: item.course,
-      alternatives: item.alternatives,
-      score: item.score,
-      eligibility: item.baseItem?.eligibility ?? "no_known_restriction",
-      category: item.baseItem?.category ?? classifyRecommendationCategory(item.course, input.profile),
-      reasons,
-    };
-  });
 }
 
 export function matchesTimeOfDayFilter(

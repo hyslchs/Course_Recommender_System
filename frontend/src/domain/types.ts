@@ -85,6 +85,7 @@ export interface CourseSearchCounts {
 
 export interface Course {
   course_id: string;
+  has_outline?: boolean;
   ava_no: string;
   name_zh: string;
   name_en: string;
@@ -218,6 +219,7 @@ export interface ScheduleEntry {
 }
 export interface SchedulePlan {
   id: string;
+  term?: string;
   name: string;
   entries: ScheduleEntry[];
   fixedEntries?: FixedScheduleEntry[];
@@ -260,6 +262,7 @@ export interface Recommendation {
   course: CourseSummary;
   /** Other sections or cross-listed offerings that belong to the same course family. */
   alternatives?: CourseSummary[];
+  alternativeReasons?: Record<string, string[]>;
   score: number;
   eligibility: EligibilityStatus;
   category: RecommendationCategory;

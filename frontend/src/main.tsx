@@ -6,6 +6,8 @@ import App from "./app/App";
 import "./styles.css";
 import { FeedbackProvider } from "./components/ui";
 import { ThemeProvider } from "./hooks/theme";
+import { getManifest } from "./data/api";
+import { setSemester, type PastCourse } from "./domain/semester";
 
 // React Aria's built-in announcements ("N results available", date/number
 // formatting, collator-based filtering) default to English. HeroUI v3 needs no
@@ -21,7 +23,22 @@ import { ThemeProvider } from "./hooks/theme";
 // /onboarding: the department ComboBox announced 「有 67 个选项可用。」.
 // `zh-TW` hits the exact key. Both canonicalise to the same Intl locale
 // (`zh-TW`.maximize() === `zh-Hant-TW`), so number/date/collation are unchanged.
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const root = ReactDOM.createRoot(document.getElementById("root")!);
+async function start() {
+  root.render(<p role="status">正在載入本學期課程…</p>);
+  try {
+    const manifest = await getManifest();
+    let past: Record<string, PastCourse> = {};
+    if ("history_available" in manifest && manifest.history_available) {
+      const res = await fetch("/api/v1/catalog/history");
+      if (res.ok) past = await res.json();
+    }
+    setSemester(manifest, past);
+  } catch {
+    root.render(<main><p role="alert">無法確認目前學期，已保留本機資料。</p><button onClick={() => void start()}>重新載入</button></main>);
+    return;
+  }
+  root.render(
   <React.StrictMode>
     <I18nProvider locale="zh-TW">
       {/* Outside FeedbackProvider: the theme is document-level state that every
@@ -36,4 +53,6 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       </ThemeProvider>
     </I18nProvider>
   </React.StrictMode>,
-);
+  );
+}
+void start();

@@ -26,7 +26,8 @@ describe("PrivacyPage", () => {
    */
   it("states the local-first and no-IP claims without overpromising", () => {
     render(<PrivacyPage />);
-    expect(screen.getByText(/只儲存在你這台裝置的瀏覽器/)).toBeInTheDocument();
+    expect(screen.getByText(/都儲存在你這台裝置的瀏覽器/)).toBeInTheDocument();
+    expect(screen.getByText(/搜尋句子傳給 OpenAI/)).toBeInTheDocument();
     expect(screen.getByText(/本系統的使用統計不會蒐集 IP 位址/)).toBeInTheDocument();
     expect(screen.getByText(/仍可能保有他們自己的連線紀錄/)).toBeInTheDocument();
     expect(screen.getByText(/搜尋關鍵字原文：不儲存/)).toBeInTheDocument();

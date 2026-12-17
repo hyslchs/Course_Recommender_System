@@ -14,17 +14,23 @@ import {
   formatCourseStudyLevelLabel,
   getEligibilityRules,
   inferAudienceDepartment,
+  inferAudienceGrade,
+  inferCourseStudyLevel,
   meetingsConflict,
   meetingConflictCounts,
 } from "@/domain/eligibility";
+import { profileLevel } from "@/domain/recommendationScope";
 import { classifyRecommendationCategory } from "@/domain/recommendation";
 import { departmentRelation } from "@/domain/department";
-import { formatMeetings } from "@/domain/schedule";
+import { describeConflicts } from "@/pages/schedule/conflictDetails";
+import { coursesInPlan } from "@/domain/scheduleUtils";
+import { formatMeetingsWithTime } from "@/domain/schedule";
 import { useLocalDataState, useLocalRecords, useProfile } from "@/hooks/localData";
 import { useSchedulePlans } from "@/hooks/useSchedulePlans";
 import { ConfirmDialog, useFeedback } from "@/components/ui";
 import { CategoryChip, EligibilityChip } from "./statusPresentation";
 import type { CompletedCourse, Course, CourseSummary, Recommendation, SchedulePlan } from "@/domain/types";
+import type { WeeklyPassage } from "@/domain/weeklyScores";
 
 /** Syllabus field names the assistant may cite, as shown on a recommendation card. */
 const assistantFieldLabels: Record<string, string> = {
@@ -71,7 +77,19 @@ export function formatCourseSearchCount(value: number | null | undefined): strin
   return typeof value === "number" && Number.isFinite(value) ? String(value) : "—";
 }
 
-export function CourseCard({ course, alternatives, rank, searchPosition, reasons, cautions, matchedFields, recommendationCategory }: { course: CardCourse; alternatives?: CardCourse[]; rank?: number; searchPosition?: number; reasons?: string[]; cautions?: string[]; matchedFields?: string[]; recommendationCategory?: Recommendation["category"] }) {
+export function CourseCard({ scheduleActionOnly, course, alternatives, rank, searchPosition, reasons, alternativeReasons, weeklyPassages, cautions, matchedFields, recommendationCategory }: {
+  scheduleActionOnly?: boolean;
+  course: CardCourse;
+  alternatives?: CardCourse[];
+  rank?: number;
+  searchPosition?: number;
+  reasons?: string[];
+  alternativeReasons?: Recommendation["alternativeReasons"];
+  weeklyPassages?: ReadonlyMap<string, WeeklyPassage>;
+  cautions?: string[];
+  matchedFields?: string[];
+  recommendationCategory?: Recommendation["category"];
+}) {
   // Context, not props: 25 cards used to mean 25 IndexedDB reads of each store
   // and a three-level `profile` prop drill (plan §6.3-1 and §6.3-2).
   const completed = useLocalRecords<CompletedCourse & { id: string }>("completedCourses");
@@ -92,12 +110,15 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
   const [selectedCourseId, setSelectedCourseId] = useState(course.course_id);
   useEffect(() => setSelectedCourseId(course.course_id), [course.course_id]);
   const selectedCourse = variants.find((item) => item.course_id === selectedCourseId) ?? course;
+  const passage = weeklyPassages?.get(selectedCourse.course_id);
+  const selectedReasons = selectedCourse === course ? reasons : alternativeReasons?.[selectedCourse.course_id];
   const relation = departmentRelation(selectedCourse, profile);
   const recordRecommendationClick = useRecommendationClick(selectedCourse.course_id, rank, relation);
   const recordSearchResultClick = useSearchResultClick(selectedCourse.course_id, searchPosition);
   const addSource = recommendationSurface ? "recommendation" : searchSurface ? "search" : "manual";
   const [courseDetails, setCourseDetails] = useState<Record<string, Course>>({});
   const [detailLoadingFor, setDetailLoadingFor] = useState<string>();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailError, setDetailError] = useState("");
   const selectedDetail: Course | undefined = "sections" in selectedCourse
     ? selectedCourse
@@ -124,12 +145,19 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
   const completedNames = new Set(completed.map((item) => item.courseName));
   const eligibility = evaluateEligibility(selectedCourse, profile, completedNames);
   const hasPrerequisiteBlock = eligibility.blocked.some((rule) => rule.kind === "course_prerequisite");
+  const grade = inferAudienceGrade(selectedCourse);
+  const higherGrade = rank && profile && grade && grade > profile.grade && inferCourseStudyLevel(selectedCourse) === profileLevel(profile);
+  // Show the source wording for cross-department exceptions. An advisory note
+  // alone cannot tell us whether a double major has received permission.
+  const externalNote = selectedRecommendationCategory === "external_department" && eligibility.pending.find(
+    rule => rule.kind === "manual_confirmation" && /外系|跨系|限本系/.test(rule.evidence),
+  )?.evidence;
   const eligibilityCautions = hasPrerequisiteBlock
     ? ["本課程設有先修條件，請確認你是否已修畢。"]
     : eligibility.status === "blocked_confirmed"
       ? ["目前可能不符合修課資格，請展開查看規定。"]
       : eligibility.status === "needs_confirmation"
-        ? ["修課資格尚未能確認，建議先查看課綱或選課系統。"]
+        ? [externalNote ? `加選備註「${externalNote}」` : "修課資格尚未能確認，建議先查看課綱或選課系統。"]
         : [];
   const courseCautions = [...new Set([...eligibilityCautions, ...(cautions ?? [])])];
   const favorite = favorites.some((item) => item.id === selectedCourse.course_id);
@@ -205,7 +233,7 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
     if (!plan) plan = { id: crypto.randomUUID(), name: "我的課表", entries: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     let scheduledCourses: Course[];
     try {
-      scheduledCourses = await fetchCoursesByIds(plan.entries.map((entry) => entry.courseId));
+      scheduledCourses = coursesInPlan(await fetchCoursesByIds(plan.entries.map((entry) => entry.courseId)), plan);
     } catch (error) {
       notify("無法檢查目前課表：" + (error as Error).message, "error");
       return;
@@ -219,11 +247,11 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
       // product question; *which* two courses clash would be a fragment of
       // their timetable.
       trackWithLegacy("schedule_conflict", { actual_conflict_count: courseCounts.actual + fixedCounts.actual, uncertain_conflict_count: courseCounts.uncertain + fixedCounts.uncertain, action: "course_added" }, { conflict_count: 1, action: "course_added" });
-      setConflictRequest({ plan, message: "這門課與目前課表衝堂。仍要加入嗎？" }); return;
+      setConflictRequest({ plan, message: (describeConflicts(selectedCourse, scheduledCourses, plan.fixedEntries) || "這門課與目前課表衝堂。") + "仍要加入嗎？" }); return;
     }
     if (courseConflict.uncertain || fixedConflict.uncertain) {
       trackWithLegacy("schedule_conflict", { actual_conflict_count: courseCounts.actual, uncertain_conflict_count: Math.max(1, courseCounts.uncertain + fixedCounts.uncertain), action: "course_added" }, { conflict_count: 1, action: "course_added" });
-      setConflictRequest({ plan, message: "週次資料不完整，可能衝堂。仍要加入嗎？" }); return;
+      setConflictRequest({ plan, message: (describeConflicts(selectedCourse, scheduledCourses, plan.fixedEntries) || "週次資料不完整，可能衝堂。") + "仍要加入嗎？" }); return;
     }
     await commitSchedule(plan);
   };
@@ -235,9 +263,64 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
     track("schedule_conflict_action", { action: "keep_conflict" });
     if (conflictRequest) void commitSchedule(conflictRequest.plan);
   };
+  const scheduleAction = (
+    <>
+        <Button className="min-h-11" isDisabled={scheduled || !writable} isPending={pending === "schedule"} onPress={() => void addSchedule()}>
+          {scheduled ? "已加入課表" : pending === "schedule" ? "加入中…" : "加入 " + (activePlan?.name ?? "我的課表")}
+        </Button>
+        <ConfirmDialog busy={pending === "schedule"} confirmLabel="仍要加入" description={<p>{conflictRequest?.message}</p>} onCancel={cancelConflict} onConfirm={keepConflict} open={Boolean(conflictRequest)} title="確認加入課表" />
+    </>
+  );
+  if (scheduleActionOnly) return scheduleAction;
+
+  const compact = rank !== undefined;
+  const counts = (
+    <>
+          <span className="course-search-count">可選課人數：{formatCourseSearchCount(selectedCourse.course_search_counts?.selectable_count)}</span>
+          <span className="course-search-count">外系人數：{formatCourseSearchCount(selectedCourse.course_search_counts?.external_count)}</span>
+    </>
+  );
+  const tags = (
+    <>
+        {selectedCourse.course_tags?.length ? <div aria-label="官方課程標籤" className="official-course-tags">{selectedCourse.course_tags.map((tag) => <Chip key={tag.code} color="accent" variant="soft">{tag.label_zh}</Chip>)}</div> : null}
+    </>
+  );
+  const reasonsPanel = (
+    <>
+        {passage || selectedReasons?.length ? (
+          <div className="recommendation-reasons">
+            <strong>為什麼推薦這堂？</strong>
+            {passage && (
+              <div className="weekly-passage">
+                <div className="weekly-passage-heading">
+                  <span>第 {passage.weeks.join("、")} 週</span>
+                  與搜尋主題最接近的進度
+                </div>
+                <ExpandableText key={selectedCourse.course_id} value={passage.text} />
+              </div>
+            )}
+            {selectedReasons?.length ? (
+              <ul className="reasons">{selectedReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+            ) : null}
+          </div>
+        ) : null}
+        {matchedFields?.length ? <p className="matched-fields">參考課綱：{matchedFields.map((field) => assistantFieldLabels[field] ?? field).join("、")}</p> : null}
+    </>
+  );
+  const secondaryActions = (
+    <>
+        <Button className="min-h-11" isDisabled={!writable} isPending={pending === "completed"} onPress={() => void toggleCompleted()} variant="secondary">
+          {pending === "completed" ? "更新中…" : isCompleted ? "取消已修" : "標記已修"}
+        </Button>
+        <Button className="quiet min-h-11" isDisabled={!writable} isPending={pending === "dismiss"} onPress={() => void dismiss()} variant="ghost">
+          {pending === "dismiss" ? "處理中…" : "不感興趣"}
+        </Button>
+        <a className="dcard-review-link button-link" href={dcardCourseSearchUrl(selectedCourse.name_zh, selectedCourse.teacher)} rel="noreferrer" target="_blank" onClick={() => { track("feature_clicked", { feature: "open_dcard_reviews" }); recordRecommendationClick(); recordSearchResultClick(); }}><span>到 Dcard 查詢課程評價</span><ArrowSquareOut aria-hidden="true" /></a>
+    </>
+  );
   const favoriteLabel = favorite ? "取消收藏課程" : "收藏課程";
   return (
-    <Card className="course-card" render={(props) => <article {...props} />} variant="default">
+    <Card className={compact ? "course-card course-card-compact" : "course-card"} render={(props) => <article {...props} />} variant="default">
       <Card.Header className="course-card-header">
         <div className="course-top">
           {rank && <span className="rank">#{rank}</span>}
@@ -255,20 +338,19 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
           </Tooltip>
         </div>
         <Card.Title render={(props) => <h2 {...props} />}>{selectedCourse.name_zh}</Card.Title>
-        <Card.Description>{selectedCourse.name_en}</Card.Description>
+        {!compact && <Card.Description>{selectedCourse.name_en}</Card.Description>}
       </Card.Header>
       <Card.Content>
         <div className="meta">
-          <span className="study-level-badge">{formatCourseStudyLevelLabel(selectedCourse)}</span>
+          <span className="study-level-badge">{formatCourseStudyLevelLabel(selectedCourse)}{higherGrade ? ` · 開給 ${grade} 年級` : ""}</span>
           <span>{selectedCourse.official_department_label ?? selectedCourse.department_display ?? inferAudienceDepartment(selectedCourse)}</span>
           <span>{selectedCourse.teacher || "教師未定"}</span>
           <span>{selectedCourse.credits} 學分</span>
           <span>{selectedCourse.required_elective_name}</span>
-          <span className="course-search-count">可選課人數：{formatCourseSearchCount(selectedCourse.course_search_counts?.selectable_count)}</span>
-          <span className="course-search-count">外系人數：{formatCourseSearchCount(selectedCourse.course_search_counts?.external_count)}</span>
+          {!compact && counts}
         </div>
-        {selectedCourse.course_tags?.length ? <div aria-label="官方課程標籤" className="official-course-tags">{selectedCourse.course_tags.map((tag) => <Chip key={tag.code} color="accent" variant="soft">{tag.label_zh}</Chip>)}</div> : null}
-        <p className="meeting">{formatMeetings(selectedCourse)}</p>
+        {!compact && tags}
+        <p className="meeting">{formatMeetingsWithTime(selectedCourse)}</p>
         {variants.length > 1 && (
           <Disclosure className="course-variants">
             <Disclosure.Heading>
@@ -282,7 +364,10 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
                   truth mutually exclusive, with no group semantics and no arrow-key
                   navigation. A radio group says "pick exactly one" in the a11y tree
                   and gets roving tabindex for free. */}
-              <RadioGroup aria-label="選擇班別／共同開課項目" className="variant-list" onChange={setSelectedCourseId} value={selectedCourse.course_id} variant="secondary">
+              <RadioGroup aria-label="選擇班別／共同開課項目" className="variant-list" onChange={(id) => {
+                setSelectedCourseId(id);
+                if (detailsOpen) void loadCourseDetail(id);
+              }} value={selectedCourse.course_id} variant="secondary">
                 {variants.map((variant) => {
                   const variantEligibility = evaluateEligibility(variant, profile, completedNames);
                   const variantPrerequisite = variantEligibility.blocked.some((rule) => rule.kind === "course_prerequisite");
@@ -292,7 +377,7 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
                         <Radio.Control><Radio.Indicator /></Radio.Control>
                         <span className="variant-option">
                           <strong>{variant.official_department_label ?? variant.department_display ?? inferAudienceDepartment(variant)}</strong>
-                          <span>{variant.teacher || "教師未定"} · {formatMeetings(variant)}</span>
+                          <span>{variant.teacher || "教師未定"} · {formatMeetingsWithTime(variant)}</span>
                           <EligibilityChip hideWhenNoKnown overrideLabel={variantPrerequisite ? PREREQUISITE_LABEL : undefined} status={variantEligibility.status} />
                         </span>
                       </Radio.Content>
@@ -303,8 +388,7 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
             </Disclosure.Content>
           </Disclosure>
         )}
-        {reasons?.length ? <div className="recommendation-reasons"><strong>為什麼推薦這堂？</strong><ul className="reasons">{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></div> : null}
-        {matchedFields?.length ? <p className="matched-fields">參考課綱：{matchedFields.map((field) => assistantFieldLabels[field] ?? field).join("、")}</p> : null}
+        {!compact && reasonsPanel}
         {/* Was a `role="note"` div coloured amber. `Alert status="warning"` adds
             the indicator glyph, so the severity is not colour-only. `role="status"`
             keeps it polite: nothing here is an error the student caused. */}
@@ -328,6 +412,7 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
         <Disclosure
           className="course-details"
           onExpandedChange={(expanded) => {
+            setDetailsOpen(expanded);
             if (!expanded) return;
             track("feature_clicked", { feature: "open_course_detail" });
             recordRecommendationClick();
@@ -342,6 +427,15 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
             </Disclosure.Trigger>
           </Disclosure.Heading>
           <Disclosure.Content>
+            {compact && (
+              <>
+                {selectedCourse.name_en && <p>{selectedCourse.name_en}</p>}
+                <div className="meta">{counts}</div>
+                {tags}
+                {reasonsPanel}
+                <div className="card-actions">{secondaryActions}</div>
+              </>
+            )}
             {!selectedDetail && detailLoadingFor === selectedCourse.course_id ? (
               <p role="status">正在載入課綱詳細資料…</p>
             ) : !selectedDetail && detailError ? (
@@ -355,7 +449,7 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
               <ExpandableText value={selectedDetail.sections.objective || "未提供"} />
               {selectedCourse.prerequisite && <><h4>先備知識</h4><ExpandableText value={selectedCourse.prerequisite} /></>}
               {getEligibilityRules(selectedDetail).map((rule, index) => <div className="evidence" key={rule.kind + "-" + index}><strong>{rule.message}</strong><ExpandableText value={rule.evidence} /></div>)}
-              <a className="outline-link button-link" href={selectedCourse.source_url} rel="noreferrer" target="_blank" onClick={() => { track("feature_clicked", { feature: "open_official_syllabus" }); recordRecommendationClick(); recordSearchResultClick(); }}><span>開啟官方課綱</span><ArrowSquareOut aria-hidden="true" /></a>
+              <a className="outline-link button-link" href={selectedCourse.source_url} rel="noreferrer" target="_blank" onClick={() => { track("feature_clicked", { feature: "open_official_syllabus" }); recordRecommendationClick(); recordSearchResultClick(); }}><span>{selectedCourse.has_outline === false ? "暫無課綱，查詢校方課表" : "開啟官方課綱"}</span><ArrowSquareOut aria-hidden="true" /></a>
             </div>
             : <p role="status">展開後載入課綱詳細資料。</p>
             }
@@ -367,18 +461,9 @@ export function CourseCard({ course, alternatives, rank, searchPosition, reasons
           order mid-interaction. `min-h-11` restores the 44px touch target §5.3
           asks for — HeroUI's `md` button is 40px, and 36px from `md:` up. */}
       <Card.Footer className="card-actions">
-        <Button className="min-h-11" isDisabled={scheduled || !writable} isPending={pending === "schedule"} onPress={() => void addSchedule()}>
-          {scheduled ? "已加入課表" : pending === "schedule" ? "加入中…" : "加入 " + (activePlan?.name ?? "我的課表")}
-        </Button>
-        <Button className="min-h-11" isDisabled={!writable} isPending={pending === "completed"} onPress={() => void toggleCompleted()} variant="secondary">
-          {pending === "completed" ? "更新中…" : isCompleted ? "取消已修" : "標記已修"}
-        </Button>
-        <Button className="quiet min-h-11" isDisabled={!writable} isPending={pending === "dismiss"} onPress={() => void dismiss()} variant="ghost">
-          {pending === "dismiss" ? "處理中…" : "不感興趣"}
-        </Button>
-        <a className="dcard-review-link button-link" href={dcardCourseSearchUrl(selectedCourse.name_zh, selectedCourse.teacher)} rel="noreferrer" target="_blank" onClick={() => { track("feature_clicked", { feature: "open_dcard_reviews" }); recordRecommendationClick(); recordSearchResultClick(); }}><span>到 Dcard 查詢課程評價</span><ArrowSquareOut aria-hidden="true" /></a>
+        {scheduleAction}
+        {!compact && secondaryActions}
       </Card.Footer>
-      <ConfirmDialog busy={pending === "schedule"} confirmLabel="仍要加入" description={<p>{conflictRequest?.message}</p>} onCancel={cancelConflict} onConfirm={keepConflict} open={Boolean(conflictRequest)} title="確認加入課表" />
     </Card>
   );
 }

@@ -278,15 +278,40 @@ export function weekPatternLabel(pattern: string | null): string {
   return "";
 }
 
+/** A gap between sections must not be presented as a continuous meeting. */
+export function formatSectionTimes(sections: readonly string[]): string {
+  const spans: ScheduleSection[][] = [];
+  for (const [i, section] of SCHEDULE_SECTIONS.entries()) {
+    if (!sections.includes(section)) continue;
+    const previous = spans.at(-1);
+    if (previous && previous.at(-1) === SCHEDULE_SECTIONS[i - 1]) previous.push(section);
+    else spans.push([section]);
+  }
+  return spans.map(span => {
+    const start = SCHEDULE_SECTION_TIMES[span[0]].split("–")[0];
+    const end = SCHEDULE_SECTION_TIMES[span[span.length - 1]].split("–")[1];
+    return `${start}–${end}`;
+  }).join("、");
+}
+
 /** One-line summary of every meeting time, used in lists, dialogs and option labels. */
 export function formatMeetings(item: { meetings: Meeting[] }): string {
+  return formatMeetingSummary(item, false);
+}
+
+export function formatMeetingsWithTime(item: { meetings: Meeting[] }): string {
+  return formatMeetingSummary(item, true);
+}
+
+function formatMeetingSummary(item: { meetings: Meeting[] }, withTime: boolean): string {
   if (!item.meetings.length) return "時間未定";
   return item.meetings.map((meeting) => {
     const day = meeting.weekday && meeting.weekday >= 1 && meeting.weekday <= 7
       ? `星期${weekdayLabels[meeting.weekday - 1]}` : "星期未定";
     const sections = meeting.sections.length ? meeting.sections.join("、") : "節次未定";
     const details = [meeting.room, weekPatternLabel(meeting.week_pattern)].filter(Boolean).join(" · ");
-    return `${day} ${sections}${details ? ` ${details}` : ""}`;
+    const times = withTime ? formatSectionTimes(meeting.sections) : "";
+    return `${day} ${sections}${times ? "（" + times + "）" : ""}${details ? ` ${details}` : ""}`;
   }).join("；");
 }
 

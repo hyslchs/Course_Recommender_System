@@ -16,7 +16,7 @@ FROM python:3.11-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HF_HOME=/app/model-cache \
-    FJU_RECOMMENDER_ARTIFACTS_DIR=/app/data/artifacts/1151-embeddinggemma-768 \
+    FJU_RECOMMENDER_ARTIFACTS_DIR=/app/data/vector \
     FJU_VERIFY_ARTIFACT_HASHES=1 \
     FJU_FRONTEND_DIST=/app/frontend/dist
 WORKDIR /app
@@ -41,16 +41,17 @@ ENV HF_HUB_OFFLINE=1 \
     FJU_EMBEDDING_THREADS=8
 COPY scripts/verify_artifact_bundle.py ./scripts/verify_artifact_bundle.py
 COPY --from=crs_artifacts /model-cache/ ./model-cache/
-COPY --from=crs_artifacts /vector/ ./data/artifacts/1151-embeddinggemma-768/
-COPY --from=crs_artifacts /canonical/course_outlines_1151.jsonl ./data/canonical/course_outlines_1151.jsonl
-COPY --from=crs_artifacts /bundle-lock.json ./artifact-lock.json
+COPY --from=crs_artifacts /vector/ ./data/vector/
+COPY --from=crs_artifacts /canonical/ ./data/canonical/
+COPY --from=crs_artifacts /bundle-lock.json ./data/bundle-lock.json
 COPY data/reference/departments_115.json ./data/reference/departments_115.json
 COPY --from=frontend /app/frontend/dist/ ./frontend/dist/
 RUN python scripts/verify_artifact_bundle.py \
-    --artifact-dir /app/data/artifacts/1151-embeddinggemma-768 \
-    --canonical /app/data/canonical/course_outlines_1151.jsonl \
-    --lock /app/artifact-lock.json \
+    --bundle /app/data \
     --require-app-validator
+RUN if [ ! -f "$FJU_RECOMMENDER_ARTIFACTS_DIR/weekly-embeddings-v1.npz" ]; then \
+        python -m fju_outline.weekly "$FJU_RECOMMENDER_ARTIFACTS_DIR"; \
+    fi
 RUN python -c 'from sentence_transformers import SentenceTransformer; m=SentenceTransformer("google/embeddinggemma-300m", revision="57c266a740f537b4dc058e1b0cda161fd15afa75", device="cpu", local_files_only=True); assert m.get_sentence_embedding_dimension() == 768'
 RUN addgroup --system --gid 10001 crs \
     && adduser --system --uid 10001 --ingroup crs --home /app --no-create-home crs \

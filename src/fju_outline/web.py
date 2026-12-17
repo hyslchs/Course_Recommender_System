@@ -12,6 +12,7 @@ import unicodedata
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import cached_property
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -49,7 +50,9 @@ from .artifacts import (
     validate_artifacts,
 )
 from .query_routes import ANALYSIS_VERSION
+from .weekly import WeeklyIndex
 from .rag import AIAskRequest, CourseRagService, RagError, UsageLedger
+from .search_plan import SEARCH_PLAN_VERSION, SearchPlanRequest, SearchPlanService, search_filter_options
 
 try:
     from dotenv import load_dotenv
@@ -71,7 +74,21 @@ FRONTEND_DIST = (
     if (Path("frontend/dist") / "index.html").exists()
     else APP_DIR.parents[1] / "frontend" / "dist"
 )
-DEFAULT_ARTIFACTS_DIR = Path("new-vector-data/1151-embeddinggemma-768")
+DEFAULT_ARTIFACTS_DIR = Path("data/artifacts/current.json")
+
+
+def runtime_artifacts() -> Path:
+    path = Path(os.environ.get("FJU_RECOMMENDER_ARTIFACTS_DIR") or DEFAULT_ARTIFACTS_DIR)
+    if path.name != "current.json":
+        return path
+    if not path.exists() and path == DEFAULT_ARTIFACTS_DIR:
+        return Path("new-vector-data/1151-embeddinggemma-768")
+    active = orjson.loads(path.read_bytes())["active"]
+    if not active or Path(active).name != active or active in (".", ".."):
+        raise ValueError("Invalid semester release")
+    return path.parent / active / "vector"
+
+
 MAX_REQUEST_BYTES = 16 * 1024
 DEVELOPMENT_TRUSTED_PROXY_IPS = "127.0.0.1,::1"
 DOCS_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
@@ -110,6 +127,13 @@ class QueryEmbeddingsRequest(BaseModel):
                 raise ValueError("each text must contain 1-500 non-whitespace characters")
             cleaned.append(value)
         return cleaned
+
+
+class WeeklyPassageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: str = Field(pattern=r"^[0-9a-f]{64}$")
+    slots: list[int] = Field(min_length=1, max_length=100)
 
 
 class CourseIdsRequest(BaseModel):
@@ -153,8 +177,10 @@ class ArtifactStore:
         raw_index = orjson.loads((artifacts_dir / "embedding-index.json").read_bytes())
         self.index = normalize_embedding_index(raw_index, self.manifest)
         self.catalog = load_catalog_for_artifact(artifacts_dir, self.manifest, raw_index)
+        self.weekly = WeeklyIndex.load(artifacts_dir, self.manifest, self.catalog)
         self.by_id = {str(item["course_id"]): item for item in self.catalog}
         self.has_course_search_counts = (artifacts_dir / COURSE_SEARCH_COUNTS_FILENAME).exists()
+        self.use_runtime_catalog = self.has_course_search_counts
         summary_path = artifacts_dir / "catalog-summary.json"
         self.catalog_summary = self._load_catalog_summary(summary_path)
         # Some older bundles do not carry the pre-serialized summary. Build the
@@ -163,10 +189,12 @@ class ArtifactStore:
         # API/embedding problem and can block the server thread for seconds.
         self.catalog_summary_payload = (
             serialize_catalog_summary(self.catalog_summary)
-            if self.has_course_search_counts
-            else None if summary_path.exists() else serialize_catalog_summary(self.catalog_summary)
+            if self.use_runtime_catalog or not summary_path.exists() else None
         )
         dataset_year = artifacts_dir.name.split("-", 1)[0]
+        if len(dataset_year) == 4 and dataset_year.isdigit() and dataset_year[-1] in "12":
+            self.manifest.setdefault("semester", int(dataset_year[-1]))
+            dataset_year = dataset_year[:-1]
         self.academic_year = int(
             self.manifest.get("academic_year")
             or os.environ.get("FJU_ACADEMIC_YEAR")
@@ -185,6 +213,11 @@ class ArtifactStore:
         if len(self.catalog) != self.manifest["course_count"]:
             raise ValueError("Catalog count does not match manifest")
 
+    @cached_property
+    def vector_summary_payload(self) -> dict[str, Any]:
+        """Keep the legacy summary available without shipping its lexical index to vector clients."""
+        return serialize_catalog_summary({k: v for k, v in self.catalog_summary.items() if k != "search_index"})
+
     def _load_catalog_summary(self, summary_path: Path) -> dict[str, Any]:
         if summary_path.exists():
             try:
@@ -202,9 +235,22 @@ class ArtifactStore:
                         )
                     )
                 ):
+                    # Reuse the verified search index, but never serve stale
+                    # department metadata from a pre-resolution summary.
+                    for item, course in zip(summary["courses"], self.catalog):
+                        if item.get("department_identity") == course.get("department_identity"):
+                            continue
+                        self.use_runtime_catalog = True
+                        for field in (
+                            "department_identity", "department_code", "department_display",
+                            "official_department_name_zh", "official_department_label",
+                            "official_department_type", "department_match",
+                        ):
+                            item[field] = course.get(field)
                     return summary
             except (TypeError, ValueError, orjson.JSONDecodeError):
                 logger.warning("Ignoring invalid catalog-summary.json", exc_info=True)
+        self.use_runtime_catalog = True
         return build_catalog_summary(self.catalog)
 
     def facets(self) -> dict[str, Any]:
@@ -637,6 +683,7 @@ def create_app(
     store: ArtifactStore | None = None,
     query_encoder: QueryEncoder | Any | None = None,
     rag_service: CourseRagService | Any | None = None,
+    search_plan_service: SearchPlanService | Any | None = None,
     analytics_store: AnalyticsStore | None = None,
     load_runtime: bool = True,
 ) -> FastAPI:
@@ -656,9 +703,7 @@ def create_app(
                 logger.warning("security_event=analytics_maintenance_failure error_type=%s", type(exc).__name__)
         if load_runtime and app.state.store is None:
             try:
-                artifact_dir = Path(
-                    os.environ.get("FJU_RECOMMENDER_ARTIFACTS_DIR", DEFAULT_ARTIFACTS_DIR)
-                )
+                artifact_dir = runtime_artifacts()
                 app.state.store = ArtifactStore(
                     artifact_dir,
                     verify_hashes=os.environ.get("FJU_VERIFY_ARTIFACT_HASHES", "1") != "0",
@@ -677,6 +722,8 @@ def create_app(
                 app.state.runtime_error = "Runtime unavailable"
         if app.state.store is not None and app.state.rag_service is None and app.state.ai_configured:
             app.state.rag_service = _build_rag_service(app.state.store.catalog)
+        if app.state.store is not None and app.state.search_plan_service is None and app.state.ai_configured:
+            app.state.search_plan_service = _build_search_plan_service(app.state.store.facets())
         yield
 
     docs_enabled = _api_docs_enabled()
@@ -692,6 +739,7 @@ def create_app(
     application.state.query_encoder = query_encoder
     application.state.ai_configured = _openai_api_key_configured()
     application.state.rag_service = rag_service if application.state.ai_configured else None
+    application.state.search_plan_service = search_plan_service if application.state.ai_configured else None
     application.state.analytics_store = analytics_store
     application.state.runtime_error = None
     application.state.rate_limiter = RateLimiter()
@@ -777,9 +825,13 @@ def register_routes(application: FastAPI) -> None:
             raise HTTPException(status_code=503, detail=request.app.state.runtime_error or "Runtime unavailable")
         return {
             "status": "ready",
+            "academic_year": request.app.state.store.manifest.get("academic_year"),
+            "semester": request.app.state.store.manifest.get("semester"),
+            "course_count": request.app.state.store.manifest.get("course_count"),
             "artifact_version": request.app.state.store.manifest["artifact_version"],
             "model_name": request.app.state.store.manifest["model_name"],
-            "query_planner_mode": "disabled",
+            "query_planner_mode": "llm" if request.app.state.search_plan_service is not None else "disabled",
+            "weekly_scores_enabled": request.app.state.store.weekly is not None,
             "compound_query_enabled": _compound_enabled(),
             "ai_assistant_enabled": (
                 request.app.state.rag_service is not None
@@ -792,6 +844,12 @@ def register_routes(application: FastAPI) -> None:
     def manifest(request: Request) -> dict[str, Any]:
         return require_store(request).manifest
 
+    @application.get("/api/v1/catalog/history")
+    def history(request: Request) -> dict[str, Any]:
+        folder = require_store(request).artifacts_dir
+        path = folder / "history.json"
+        return orjson.loads(path.read_bytes()) if path.is_file() else {}
+
     @application.get("/api/v1/facets")
     def facets_v1(request: Request) -> dict[str, Any]:
         return require_store(request).facets()
@@ -803,7 +861,7 @@ def register_routes(application: FastAPI) -> None:
     @application.get("/api/v1/catalog/data")
     def catalog_data(request: Request) -> Response:
         store = require_store(request)
-        if store.has_course_search_counts:
+        if store.use_runtime_catalog:
             return JSONResponse(
                 store.catalog,
                 headers={"Cache-Control": "public, max-age=86400"},
@@ -819,10 +877,12 @@ def register_routes(application: FastAPI) -> None:
         )
 
     @application.get("/api/v1/catalog/summary")
-    def catalog_summary(request: Request) -> Response:
+    def catalog_summary(request: Request, include_search_index: bool = True) -> Response:
         store = require_store(request)
+        if not include_search_index:
+            return JSONResponse(store.vector_summary_payload, headers={"Cache-Control": "public, max-age=86400"})
         summary_path = store.artifacts_dir / "catalog-summary.json"
-        if summary_path.exists() and not store.has_course_search_counts:
+        if summary_path.exists() and not store.use_runtime_catalog:
             return FileResponse(
                 summary_path,
                 media_type="application/json",
@@ -887,6 +947,15 @@ def register_routes(application: FastAPI) -> None:
             raise HTTPException(status_code=404, detail="Course not found")
         return item
 
+    @application.post("/api/v1/courses/weekly-passages")
+    def weekly_passages(payload: WeeklyPassageRequest, request: Request) -> dict[str, Any]:
+        weekly = require_store(request).weekly
+        if weekly is None or payload.version != weekly.passage_version:
+            raise HTTPException(status_code=409, detail="Weekly syllabus version changed")
+        if any(i < 0 or i >= len(weekly.passages) for i in payload.slots):
+            raise HTTPException(status_code=422, detail="Invalid weekly passage")
+        return {"items": [weekly.passages[i] for i in payload.slots]}
+
     @application.post("/api/v1/courses/batch")
     def courses_batch_v1(payload: CourseIdsRequest, request: Request) -> dict[str, Any]:
         store = require_store(request)
@@ -936,6 +1005,8 @@ def register_routes(application: FastAPI) -> None:
     @application.get("/api/v1/features")
     def features() -> dict[str, Any]:
         return {
+            "search_plan_enabled": application.state.search_plan_service is not None,
+            "search_plan_version": SEARCH_PLAN_VERSION,
             "compound_query_enabled": _compound_enabled(),
             "query_analysis_version": ANALYSIS_VERSION,
             "analytics_enabled": application.state.analytics_store is not None,
@@ -1060,6 +1131,18 @@ def register_routes(application: FastAPI) -> None:
         # report endpoint above, which is the thing that is actually guarded.
         return HTMLResponse(DASHBOARD_HTML, headers={"Cache-Control": "no-store"})
 
+    @application.post("/api/v1/search-plan")
+    def search_plan(payload: SearchPlanRequest, request: Request) -> Response:
+        if not _allow_rate_limit(request, request.app.state.ai_rate_limiter, "search_plan"):
+            raise HTTPException(status_code=429, detail="搜尋需求判讀過於頻繁，請稍後再試。")
+        service = request.app.state.search_plan_service
+        if not _openai_api_key_configured() or service is None:
+            raise HTTPException(status_code=503, detail="自動搜尋判讀目前無法使用，請先到「探索課程」使用手動篩選。")
+        try:
+            return JSONResponse(service.parse(payload.text), headers={"Cache-Control": "no-store"})
+        except RagError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
     @application.post("/api/v1/ai/ask")
     def ai_ask(payload: AIAskRequest, request: Request) -> dict[str, Any]:
         if not _allow_rate_limit(request, request.app.state.ai_rate_limiter, "ai_ask"):
@@ -1135,6 +1218,7 @@ def register_routes(application: FastAPI) -> None:
         return JSONResponse(
             {
                 "vector": vector.tolist(),
+                **({"weekly": store.weekly.scores(vector)} if store.weekly is not None else {}),
                 "model_version": store.manifest["model_revision"],
                 "dimension": len(vector),
             },
@@ -1285,7 +1369,7 @@ def _mount_frontend(application: FastAPI) -> None:
         return FileResponse(static_dir / "index.html")
 
 
-def _build_rag_service(catalog: list[dict[str, Any]]) -> CourseRagService | None:
+def _build_ai_client() -> Any | None:
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         logger.info("security_event=ai_feature_disabled reason=missing_api_key")
@@ -1300,6 +1384,33 @@ def _build_rag_service(catalog: list[dict[str, Any]]) -> CourseRagService | None
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("security_event=ai_provider_unavailable error_type=%s", type(exc).__name__)
+        return None
+    return client
+
+
+def _build_search_plan_service(facets: dict[str, Any]) -> SearchPlanService | None:
+    client = _build_ai_client()
+    if client is None:
+        return None
+    return SearchPlanService(
+        search_filter_options(facets), client=client,
+        model=os.environ.get("FJU_SEARCH_MODEL") or os.environ.get("FJU_AI_MODEL", "gpt-5.6-luna"),
+        reasoning_effort=os.environ.get("FJU_SEARCH_REASONING_EFFORT", "none"),
+        inspect_sources=os.environ.get("FJU_ENV", "production").strip().lower() in {"development", "dev"},
+        ledger=_build_ai_usage_ledger(),
+    )
+
+
+def _build_ai_usage_ledger() -> UsageLedger:
+    return UsageLedger(
+        Path(os.environ.get("FJU_AI_USAGE_DB", "data/runtime/ai-usage.sqlite3")),
+        monthly_limit=_env_int("FJU_AI_MONTHLY_REQUEST_LIMIT", 10000, minimum=1, maximum=1_000_000),
+    )
+
+
+def _build_rag_service(catalog: list[dict[str, Any]]) -> CourseRagService | None:
+    client = _build_ai_client()
+    if client is None:
         return None
 
     moderator = None
@@ -1316,10 +1427,7 @@ def _build_rag_service(catalog: list[dict[str, Any]]) -> CourseRagService | None
 
         moderator = moderate
 
-    ledger = UsageLedger(
-        Path(os.environ.get("FJU_AI_USAGE_DB", "data/runtime/ai-usage.sqlite3")),
-        monthly_limit=_env_int("FJU_AI_MONTHLY_REQUEST_LIMIT", 10000, minimum=1, maximum=1_000_000),
-    )
+    ledger = _build_ai_usage_ledger()
     return CourseRagService(
         catalog,
         client=client,
@@ -1348,6 +1456,7 @@ def _load_department_catalog(artifacts_dir: Path, academic_year: int) -> dict[st
         data_dir = artifacts_dir.parents[1]
     except IndexError:
         data_dir = Path("data")
+    candidates.append(artifacts_dir / f"departments_{academic_year}.json")
     candidates.append(data_dir / "reference" / f"departments_{academic_year}.json")
     candidates.append(data_dir / "data" / "reference" / f"departments_{academic_year}.json")
     for path in candidates:
@@ -1627,7 +1736,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="fju-outline-web")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--artifacts-dir", default=str(DEFAULT_ARTIFACTS_DIR))
+    parser.add_argument("--artifacts-dir", default=os.environ.get("FJU_RECOMMENDER_ARTIFACTS_DIR", str(DEFAULT_ARTIFACTS_DIR)))
     args = parser.parse_args()
     os.environ["FJU_RECOMMENDER_ARTIFACTS_DIR"] = args.artifacts_dir
     uvicorn.run("fju_outline.web:app", host=args.host, port=args.port, reload=False)

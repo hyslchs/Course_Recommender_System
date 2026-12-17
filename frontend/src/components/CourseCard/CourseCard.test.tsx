@@ -72,6 +72,21 @@ function Providers({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
+describe("recommendation cards", () => {
+  it("keeps hours and actions visible while deferring secondary details", async () => {
+    const user = userEvent.setup();
+    render(<Providers><CourseCard rank={1} course={course({
+      meetings: [{ weekday: 2, sections: ["D3", "D4"], room: null, week_pattern: null }],
+    })} reasons={["符合喜好"]} /></Providers>);
+    expect(screen.getByText(/10:10–12:00/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /加入 我的課表/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "標記已修" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /查看課綱與判斷依據/ }));
+    expect(screen.getByRole("button", { name: "標記已修" })).toBeVisible();
+    expect(screen.getByText("符合喜好")).toBeVisible();
+  });
+});
+
 describe("eligibility and category chips", () => {
   it.each(ELIGIBILITY_CASES)("gives $status an icon, the long wording and the $chipClass token", ({ status, chipClass, icon }) => {
     const { container } = render(<EligibilityChip status={status} />);
@@ -167,6 +182,29 @@ describe("CourseCard", () => {
     await user.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "開啟官方課綱" })).toHaveAttribute("href", "https://example.test/CS101");
+  });
+
+  it("changes the original weekly excerpt and filters with the selected section", async () => {
+    const user = userEvent.setup();
+    const passages = new Map([
+      ["CS101", { course_id: "CS101", weeks: [3, 5], text: "決策樹與分類" }],
+      ["CS101-B", { course_id: "CS101-B", weeks: [12], text: "類神經網路" }],
+    ]);
+    render(<Providers><CourseCard course={course()} alternatives={[
+      course({ course_id: "CS101-B", teacher: "李老師" }),
+      course({ course_id: "CS101-C", teacher: "張老師" }),
+    ]} weeklyPassages={passages} reasons={["實作 30%"]} alternativeReasons={{ "CS101-B": ["實作 50%"] }} /></Providers>);
+    expect(screen.getByText("第 3、5 週")).toBeInTheDocument();
+    expect(screen.getByText("決策樹與分類")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /可選的班別／共同開課項目/ }));
+    await user.click(screen.getByRole("radio", { name: /李老師/ }));
+    expect(screen.getByText("第 12 週")).toBeInTheDocument();
+    expect(screen.getByText("類神經網路")).toBeInTheDocument();
+    expect(screen.getByText("實作 50%")).toBeInTheDocument();
+    expect(screen.queryByText("實作 30%")).not.toBeInTheDocument();
+    expect(screen.queryByText("決策樹與分類")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /張老師/ }));
+    expect(screen.queryByText("為什麼推薦這堂？")).not.toBeInTheDocument();
   });
 
   it("turns mutually exclusive class variants into one radio group", async () => {

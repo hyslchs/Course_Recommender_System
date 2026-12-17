@@ -4,7 +4,7 @@ import { EligibilityChip } from "@/components/CourseCard";
 import { useSearchResultClick, useSearchResultImpression } from "@/analytics/search";
 import { CourseRowActions } from "./CourseRowActions";
 import { inferAudienceDepartment } from "@/domain/eligibility";
-import { formatMeetings, SCHEDULE_SECTIONS } from "@/domain/schedule";
+import { formatMeetingsWithTime, SCHEDULE_SECTIONS } from "@/domain/schedule";
 import type { Course, EligibilityStatus } from "@/domain/types";
 
 /** One catalogue row: the course plus the eligibility verdict computed for it. */
@@ -61,7 +61,7 @@ export const courseTableColumns: ColumnSpec[] = [
     a name in the a11y tree, and sighted users need to know what the two glyphs
     at the end of every row are for before they hover one.
   */
-  { id: "actions", label: "操作", className: "w-28", sortable: false },
+  { id: "actions", label: "操作", className: "w-32", sortable: false },
 ];
 
 const SECTION_ORDER = new Map<string, number>(SCHEDULE_SECTIONS.map((section, index) => [section, index]));
@@ -212,11 +212,14 @@ function CourseTableRow({ course, status, position }: CourseRow & { position: nu
           onClick={recordClick}
         >
           {course.name_zh}
+          {course.has_outline === false ? "（暫無課綱）" : null}
         </a>
         {course.name_en ? <span className="block text-[0.8125rem] text-muted">{course.name_en}</span> : null}
       </Table.Cell>
       <Table.Cell className={CELL_CLASS}>{course.teacher || "教師未定"}</Table.Cell>
-      <Table.Cell className={CELL_CLASS}>{formatMeetings(course)}</Table.Cell>
+      <Table.Cell className={CELL_CLASS}>{formatMeetingsWithTime(course).split(/(（[0-9:–、]+）)/).map((part, i) =>
+        <span className={i % 2 ? "whitespace-nowrap" : undefined} key={i}>{part}</span>
+      )}</Table.Cell>
       <Table.Cell className={`${CELL_CLASS} text-end tabular-nums`}>{course.credits ?? "—"}</Table.Cell>
       <Table.Cell className={CELL_CLASS}>{courseDepartmentLabel(course)}</Table.Cell>
       <Table.Cell className={CELL_CLASS}><EligibilityChip labels="short" status={status} /></Table.Cell>

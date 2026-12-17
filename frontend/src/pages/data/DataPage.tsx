@@ -1,43 +1,74 @@
 ﻿import { useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { Button, Card, Checkbox, Label, TextArea } from "@heroui/react";
 import { useCoursesByIds, useLookupCourses } from "@/data/queries";
 import {
   clearPersonalData,
   createBackup,
   deleteRecord,
-  importBackup,
   putRecord,
   putRecords,
-  validateBackup,
 } from "@/data/db";
 import { track } from "@/analytics/client";
-import { useLocalDataState, useLocalRecords } from "@/hooks/localData";
+import { useLocalDataState, useLocalRecords, useProfile } from "@/hooks/localData";
 import { ConfirmDialog, EmptyState, Modal, StateAlert, useFeedback } from "@/components/ui";
-import type { CompletedCourse } from "@/domain/types";
+import { BackupImport } from "./BackupImport";
+import { sameDepartment } from "@/domain/department";
+import { CourseCard } from "@/components/CourseCard";
+import { formatMeetingsWithTime } from "@/domain/schedule";
+import { coursesInPlan } from "@/domain/scheduleUtils";
+import { useSchedulePlans } from "@/hooks/useSchedulePlans";
+import { describeConflicts } from "@/pages/schedule/conflictDetails";
+import type { CompletedCourse, Course, SchedulePlan } from "@/domain/types";
+import { currentTerm, isCurrent, legacyTerm, pastCourses } from "@/domain/semester";
+
+type CompletedRow = CompletedCourse & { id: string; courseLabel?: string };
+
+function courseLabel(course: Course) {
+  return [
+    course.ava_no ? "課號 " + course.ava_no : "課程 ID " + course.course_id,
+    course.department_display || course.department,
+    course.class_group,
+    course.teacher || "教師未定",
+  ].filter(Boolean).join(" · ");
+}
 
 /** Card titles render as `h3` by default; the page owns the only `<h1>` (plan R9). */
 const asHeading2 = (props: React.JSX.IntrinsicElements["h2"]) => <h2 {...props} />;
 
 export function DataPage() {
   const { writable } = useLocalDataState();
-  const completed = useLocalRecords<CompletedCourse & { id: string }>("completedCourses");
+  const profile = useProfile();
+  const completed = useLocalRecords<CompletedRow>("completedCourses");
   const favorites = useLocalRecords<{ id: string; addedAt: string }>("favorites");
-  const dismissed = useLocalRecords<{ id: string; addedAt: string }>("dismissedCourses");
+  const storedDismissals = useLocalRecords<{ id: string; addedAt: string; term?: string }>("dismissedCourses");
+  const dismissed = useMemo(() => storedDismissals.filter(isCurrent), [storedDismissals]);
+  const archives = useLocalRecords<SchedulePlan>("schedulePlans").filter(plan => !isCurrent(plan));
+  const { activePlan } = useSchedulePlans();
   const favoriteIds = useMemo(() => favorites.map((item) => item.id), [favorites]);
   const dismissedIds = useMemo(() => dismissed.map((item) => item.id), [dismissed]);
   const personalCourseIds = useMemo(
-    () => [...new Set([...favoriteIds, ...dismissedIds])],
-    [dismissedIds, favoriteIds],
+    () => [...new Set([
+      ...favoriteIds, ...dismissedIds,
+      ...(favoriteIds.length ? activePlan?.entries.map(entry => entry.courseId) ?? [] : []),
+    ])],
+    [dismissedIds, favoriteIds, activePlan],
   );
   const personalCoursesQuery = useCoursesByIds(personalCourseIds);
   const coursesById = useMemo(
     () => new Map((personalCoursesQuery.data ?? []).map((course) => [course.course_id, course])),
     [personalCoursesQuery.data],
   );
-  const favoriteCourses = useMemo(
-    () => favorites.map((favorite) => ({ favorite, course: coursesById.get(favorite.id) })),
-    [coursesById, favorites],
-  );
+  const favoriteCourses = useMemo(() => {
+    const scheduled = coursesInPlan(personalCoursesQuery.data ?? [], activePlan);
+    return favorites.map(favorite => {
+      const catalogCourse = coursesById.get(favorite.id);
+      const planned = scheduled.find(item => item.course_id === favorite.id);
+      const course = planned ?? catalogCourse;
+      const conflict = course && describeConflicts(course, scheduled.filter(item => item.course_id !== course.course_id), activePlan?.fixedEntries);
+      return { favorite, course, conflict };
+    });
+  }, [activePlan, coursesById, favorites, personalCoursesQuery.data]);
   const dismissedCourses = useMemo(
     () => dismissed.map((item) => ({ item, course: coursesById.get(item.id) })),
     [coursesById, dismissed],
@@ -45,30 +76,58 @@ export function DataPage() {
   const lookup = useLookupCourses();
   const { notify } = useFeedback();
   const [codes, setCodes] = useState("");
-  const [busy, setBusy] = useState<"recognize" | "export" | "import" | "clear" | "">("");
-  const [importPreview, setImportPreview] = useState<ReturnType<typeof validateBackup>>();
-  const [overwriteProfile, setOverwriteProfile] = useState(false);
+  const [review, setReview] = useState<{ groups: Course[][]; unmatched: string[] }>();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const existing = new Set(completed.map((item) => item.courseId));
+  const chosen = review?.groups.flat().filter((item) => selected.has(item.course_id) && !existing.has(item.course_id)) ?? [];
+  const [busy, setBusy] = useState<"recognize" | "export" | "clear" | "">("");
   const [clearOpen, setClearOpen] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const codesRef = useRef<HTMLTextAreaElement>(null);
 
-  const addCodes = async () => {
+  const previewCodes = async () => {
     if (!codes.trim() || busy || !writable) return;
     setBusy("recognize");
     try {
-      const values = codes.split(/[\s,，;；]+/).map((item) => item.trim().toLowerCase()).filter(Boolean);
-      const result = await lookup.mutateAsync(values);
-      // One transaction, one `fju-local-data` event — see `putRecords`.
-      await putRecords("completedCourses", result.items.map((course) => ({
+      const values = codes.split(/[\s,，;；]+/).filter(Boolean);
+      const result = await lookup.mutateAsync(values.map((value) => value.toLowerCase()));
+      const missing = new Set(result.unmatched_values);
+      const unmatched = values.filter((value) => missing.has(value.toLowerCase()));
+      const byName = new Map<string, Course[]>();
+      for (const item of result.items) {
+        const name = item.name_zh.trim().toLowerCase();
+        const group = byName.get(name) ?? [];
+        group.push(item);
+        byName.set(name, group);
+      }
+      const groups = [...byName.values()];
+      for (const group of groups) {
+        group.sort((a, b) => Number(sameDepartment(b, profile)) - Number(sameDepartment(a, profile)));
+      }
+      groups.sort((a, b) => Number(sameDepartment(b[0], profile)) - Number(sameDepartment(a[0], profile)));
+      // A department match is a hint, never a reason to select a namesake.
+      setSelected(new Set(groups
+        .filter(group => group.length === 1 && !existing.has(group[0].course_id))
+        .map(group => group[0].course_id)));
+      setReview({ groups, unmatched });
+    } catch (error) { track("error", { component: "data_management", error_code: "COURSE_LOOKUP_FAILED" }); notify("辨識課程失敗：" + (error as Error).message, "error"); }
+    finally { setBusy(""); }
+  };
+  const confirmCodes = async () => {
+    if (!review || !chosen.length || busy || !writable) return;
+    setBusy("recognize");
+    try {
+      await putRecords("completedCourses", chosen.map((course) => ({
         addedAt: new Date().toISOString(),
         continueLearning: false,
         courseId: course.course_id,
         courseName: course.name_zh,
+        courseLabel: courseLabel(course),
         id: course.course_id,
       })));
-      setCodes("");
-      notify("已加入 " + result.items.length + " 門；" + result.unmatched_values.length + " 筆未找到");
-    } catch (error) { track("error", { component: "data_management", error_code: "COURSE_LOOKUP_FAILED" }); notify("辨識課程失敗：" + (error as Error).message, "error"); }
+      setCodes(review.unmatched.join("\n"));
+      setReview(undefined);
+      notify("已加入 " + chosen.length + " 門" + (review.unmatched.length ? "，未找到的項目已留在輸入框" : ""));
+    } catch { notify("無法儲存已修課程，請再試一次。", "error"); }
     finally { setBusy(""); }
   };
   const exportData = async () => {
@@ -86,29 +145,6 @@ export function DataPage() {
       URL.revokeObjectURL(url);
       notify("備份已匯出");
     } catch (error) { notify("匯出失敗：" + (error as Error).message, "error"); }
-    finally { setBusy(""); }
-  };
-  const readImport = async (file: File) => {
-    setBusy("import");
-    track("feature_clicked", { feature: "import_backup" });
-    try {
-      setImportPreview(validateBackup(JSON.parse(await file.text())));
-      setOverwriteProfile(false);
-    } catch (error) {
-      notify("無法匯入：" + (error as Error).message, "error");
-    } finally {
-      setBusy("");
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-  const confirmImport = async () => {
-    if (!importPreview || !writable) return;
-    setBusy("import");
-    try {
-      await importBackup(importPreview, overwriteProfile);
-      notify("匯入完成");
-      setImportPreview(undefined);
-    } catch (error) { notify("匯入失敗：" + (error as Error).message, "error"); }
     finally { setBusy(""); }
   };
   const clearAll = async () => {
@@ -149,14 +185,26 @@ export function DataPage() {
   return (
     <section className="page" data-page="data">
       <div className="page-heading"><div><div className="eyebrow">你的資料由你掌控</div><h1>資料管理</h1></div></div>
+      {archives.length > 0 && (
+        <details className="data-card mb-4">
+          <summary>歷史課表（{archives.length}）</summary>
+          <p>舊課表保留在這台裝置，並包含在備份中。排課與衝堂檢查只使用 {currentTerm} 的課表。</p>
+          {archives.map(plan => (
+            <p key={plan.id}>{plan.term ?? legacyTerm} · {plan.name}　{[
+              ...plan.entries.map(entry => pastCourses[entry.courseId]?.name ?? entry.courseId),
+              ...(plan.fixedEntries ?? []).map(entry => entry.name),
+            ].join("、") || "空白課表"}</p>
+          ))}
+        </details>
+      )}
 
       {/* Single column below `md`; the mobile acceptance width (375px) never sees two. */}
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="data-card">
           <Card.Header>
             <Card.Title render={asHeading2}>批次加入已修課程</Card.Title>
-            <Card.Description id="completed-course-helper">以空白、逗號或換行分隔，例如課號 D030201234 或完整課名。</Card.Description>
-            <p className="data-card-note">本系統僅包含 115-1 學年度之課程大綱資料，若您已修的課程未於 115-1 學年度開設，可能顯示查無此課程。</p>
+            <Card.Description id="completed-course-helper">輸入完整課名或課號，以空白、逗號或換行分隔。下方是格式範例，請換成自己的修課資料。</Card.Description>
+            <p className="data-card-note">目前查詢 {currentTerm} 的課程。過去修過的課若本學期沒有開設，可能查不到。</p>
           </Card.Header>
           <Card.Content className="flex flex-col gap-2">
             <Label htmlFor="completed-course-codes">課號或完整課名</Label>
@@ -166,7 +214,7 @@ export function DataPage() {
               disabled={busy === "recognize"}
               fullWidth
               id="completed-course-codes"
-              placeholder={"D030201234\n資料結構"}
+              placeholder={"D511102392\n資料結構"}
               rows={6}
               value={codes}
               onChange={(event) => setCodes(event.target.value)}
@@ -175,11 +223,11 @@ export function DataPage() {
           <Card.Footer>
             <Button
               className="min-h-11 w-full sm:w-auto"
-              isDisabled={!writable || !codes.trim() || busy === "recognize"}
+              isDisabled={!writable || !/[^\s,，;；]/.test(codes) || Boolean(busy)}
               isPending={busy === "recognize"}
-              onPress={() => void addCodes()}
+              onPress={() => void previewCodes()}
             >
-              {busy === "recognize" ? "辨識中…" : "辨識並加入"}
+              {busy === "recognize" ? "處理中…" : "辨識並預覽"}
             </Button>
           </Card.Footer>
         </Card>
@@ -190,16 +238,10 @@ export function DataPage() {
             <Card.Description>匯出或匯入個人資料備份，也可以清除這台裝置上的資料。</Card.Description>
             {/* The page that promises this data stays local should say where
                 that promise is written down, and where to switch off the
-                anonymous usage statistics.
-
-                A plain `<a>`, not react-router's `Link`: this page is rendered
-                bare (no `BrowserRouter`) by its own test suite, which is a
-                deliberate property of this codebase — see `hooks/theme.tsx`. A
-                `Link` throws there. The full reload it costs is paid at most
-                once, on an informational link. */}
+                anonymous usage statistics. */}
             <p className="data-card-note">
               這些資料只存在這台裝置。想知道系統蒐集哪些匿名使用統計，或要關閉統計，請看
-              <a className="data-course-link" href="/privacy">資料蒐集說明</a>。
+              <Link className="data-course-link" to="/privacy">資料蒐集說明</Link>。
             </p>
           </Card.Header>
           <Card.Footer className="flex flex-wrap gap-2">
@@ -212,16 +254,7 @@ export function DataPage() {
             >
               {busy === "export" ? "匯出中…" : "匯出備份檔案"}
             </Button>
-            <Button
-              className="min-h-11 w-full sm:w-auto"
-              isDisabled={!writable || busy === "import"}
-              isPending={busy === "import"}
-              variant="secondary"
-              onPress={() => fileRef.current?.click()}
-            >
-              {busy === "import" ? "讀取中…" : "匯入備份檔案"}
-            </Button>
-            <input ref={fileRef} hidden type="file" accept="application/json" onChange={(event) => event.target.files?.[0] && void readImport(event.target.files[0])} />
+            <BackupImport disabled={Boolean(busy)} />
             {/* Irreversible: never wired straight to the handler (ux `Confirmation Dialogs`). */}
             <Button className="min-h-11 w-full sm:w-auto" isDisabled={!writable} variant="danger" onPress={() => setClearOpen(true)}>清除所有個人資料</Button>
           </Card.Footer>
@@ -231,7 +264,10 @@ export function DataPage() {
       <Card className="data-card mt-4">
         <Card.Header>
           <Card.Title render={asHeading2}>收藏課程</Card.Title>
-          <Card.Description>你點過愛心的課程會顯示在這裡。</Card.Description>
+          <Card.Description>{activePlan && favoriteIds.length
+            ? `目前比對「${activePlan.name}」的已知時段。時間未定的課程仍需自行確認。`
+            : "你點過愛心的課程會顯示在這裡。"}</Card.Description>
+          {favoriteIds.length > 0 && <Link className="data-course-link" to="/explore?favorites=1">到探索課程只看收藏</Link>}
         </Card.Header>
         <Card.Content className="flex flex-col">
           {favoriteIds.length > 0 && personalCoursesQuery.isPending ? <p role="status">正在載入收藏課程…</p> : null}
@@ -248,18 +284,24 @@ export function DataPage() {
               variant="first-run"
             />
           ) : null}
-          {!personalCoursesQuery.isPending && !personalCoursesQuery.error ? favoriteCourses.map(({ favorite, course }) => (
+          {!personalCoursesQuery.isPending && !personalCoursesQuery.error ? favoriteCourses.map(({ favorite, course, conflict }) => (
             <div className="favorite-row flex flex-col gap-2 border-b border-separator py-3 last:border-b-0 sm:flex-row sm:items-center sm:gap-4" key={favorite.id}>
               <div className="favorite-course flex min-w-0 flex-1 flex-col gap-1">
-                <strong>{course?.name_zh ?? "課程資料暫時無法取得"}</strong>
+                <strong>{course?.name_zh ?? pastCourses[favorite.id]?.name ?? "課程資料暫時無法取得"}</strong>
+                {!course && pastCourses[favorite.id] && <span>{pastCourses[favorite.id].term} 收藏 · {
+                  pastCourses[favorite.id].matches.length ? "本學期有相同課號與課名，可至探索課程搜尋 " + pastCourses[favorite.id].code : "本學期未找到相同課號與課名"
+                }</span>}
                 <span className="favorite-meta">
                   {course
                     ? [course.department_display ?? course.department, course.teacher || "教師未定", course.credits === null ? null : `${course.credits} 學分`].filter(Boolean).join(" · ")
                     : `課程 ID：${favorite.id}`}
                 </span>
+                {course && <span>{formatMeetingsWithTime(course)}</span>}
+                {conflict && <strong className="text-danger">{conflict}</strong>}
               </div>
               <div className="favorite-actions flex flex-wrap items-center gap-2">
-                {course?.source_url ? <a className="data-course-link" href={course.source_url} rel="noreferrer" target="_blank">查看官方課綱</a> : null}
+                {course && <CourseCard course={course} scheduleActionOnly />}
+                {course?.source_url ? <a className="data-course-link" href={course.source_url} rel="noreferrer" target="_blank">{course.has_outline === false ? "查詢校方課表" : "查看官方課綱"}</a> : null}
                 <Button className="min-h-11" isDisabled={!writable} variant="secondary" onPress={() => void removeFavorite(favorite, course?.name_zh)}>取消收藏</Button>
               </div>
             </div>
@@ -298,7 +340,7 @@ export function DataPage() {
                 </span>
               </div>
               <div className="dismissed-actions flex flex-wrap items-center gap-2">
-                {course?.source_url ? <a className="data-course-link" href={course.source_url} rel="noreferrer" target="_blank">查看官方課綱</a> : null}
+                {course?.source_url ? <a className="data-course-link" href={course.source_url} rel="noreferrer" target="_blank">{course.has_outline === false ? "查詢校方課表" : "查看官方課綱"}</a> : null}
                 <Button className="min-h-11" isDisabled={!writable} variant="secondary" onPress={() => void restoreDismissed(item, course?.name_zh)}>恢復推薦</Button>
               </div>
             </div>
@@ -321,7 +363,10 @@ export function DataPage() {
           ) : null}
           {completed.map((item) => (
             <div className="completed-row flex flex-col gap-2 border-b border-separator py-3 last:border-b-0 sm:flex-row sm:items-center sm:gap-4" key={item.id}>
-              <span className="completed-name flex-1">{item.courseName}</span>
+              <div className="completed-name flex-1">
+                <span>{item.courseName}</span>
+                <small className="block text-muted">{typeof item.courseLabel === "string" ? item.courseLabel : "課程 ID " + item.courseId}</small>
+              </div>
               <div className="completed-actions">
                 <Checkbox
                   isDisabled={!writable}
@@ -340,19 +385,55 @@ export function DataPage() {
         </Card.Content>
       </Card>
 
-      <Modal open={Boolean(importPreview)} title="確認匯入備份" onClose={() => setImportPreview(undefined)}>
-        {importPreview && <div className="dialog-content"><p>備份日期：{importPreview.exportedAt}</p><ul><li>已修：{importPreview.data.completedCourses.length}</li><li>收藏：{importPreview.data.favorites.length}</li><li>不感興趣：{importPreview.data.dismissedCourses.length}</li><li>課表：{importPreview.data.schedulePlans.length}</li></ul>
-          <Checkbox isSelected={overwriteProfile} onChange={setOverwriteProfile}>
-            <Checkbox.Content className="min-h-11">
-              <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-              用備份中的個人設定覆蓋目前設定
-            </Checkbox.Content>
-          </Checkbox>
-        </div>}
-        <div className="dialog-actions">
-          <Button className="min-h-11" isDisabled={busy === "import"} variant="secondary" onPress={() => setImportPreview(undefined)}>取消</Button>
-          <Button className="min-h-11" isDisabled={!writable || busy === "import"} isPending={busy === "import"} onPress={() => void confirmImport()}>{busy === "import" ? "匯入中…" : "匯入並合併"}</Button>
-        </div>
+      <Modal open={Boolean(review)} title="核對已修課程" onClose={() => { if (!busy) setReview(undefined); }}>
+        {review && <>
+          {review.unmatched.length > 0 && (
+            <StateAlert title="找不到以下項目" tone="warning">
+              <span className="break-all">{review.unmatched.join("、")}</span>
+              <br />請核對課號或完整課名。這些項目會保留在輸入框中。
+            </StateAlert>
+          )}
+          {review.groups.length > 0 && <p>同名課程請勾選實際修過的班別。已加入的紀錄會保留原設定。</p>}
+          <div className="flex flex-col divide-y divide-separator">
+            {review.groups.map(courses => (
+              <section className="py-3" key={courses[0].course_id}>
+                <h3 className="font-semibold">{courses[0].name_zh}{courses.length > 1 && `（${courses.length} 筆）`}</h3>
+                <div className="flex flex-col">
+                  {courses.map((course) => {
+                    const id = course.course_id;
+                    const added = existing.has(id);
+                    return (
+                      <Checkbox key={id} className="py-2" isDisabled={added || Boolean(busy)}
+                        isSelected={added || selected.has(id)}
+                        onChange={(checked) => setSelected((previous) => {
+                          const next = new Set(previous);
+                          if (checked) next.add(id);
+                          else next.delete(id);
+                          return next;
+                        })}>
+                        <Checkbox.Content className="min-h-11">
+                          <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+                          <span className="min-w-0 break-words">
+                            <span className="sr-only">{course.name_zh}</span>
+                            {sameDepartment(course, profile) && <strong className="text-accent">本系 </strong>}
+                            {added && <strong>已加入</strong>}
+                            <span className="block text-sm">{courseLabel(course)}</span>
+                            <span className="block text-sm text-muted">{formatMeetingsWithTime(course)}</span>
+                          </span>
+                        </Checkbox.Content>
+                      </Checkbox>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+          <div className="course-review-actions">
+            <Button className="min-h-11" isDisabled={Boolean(busy)} variant="secondary" onPress={() => setReview(undefined)}>返回修改</Button>
+            {review.groups.length > 0 && <Button className="min-h-11" isDisabled={!writable || !chosen.length || Boolean(busy)}
+              isPending={Boolean(busy)} onPress={() => void confirmCodes()}>確認加入 {chosen.length} 門</Button>}
+          </div>
+        </>}
       </Modal>
       <ConfirmDialog open={clearOpen} title="清除所有個人資料？" description={<p>將清除這台裝置上的個人設定、已修課、收藏、不感興趣的課程與課表。此操作無法復原。</p>} confirmLabel="清除所有資料" destructive busy={busy === "clear"} onCancel={() => setClearOpen(false)} onConfirm={clearAll} />
     </section>

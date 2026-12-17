@@ -6,6 +6,17 @@ const profile = { department: "圖資", department_code: null } as Profile;
 const course = { department: "圖書資訊學系", raw_department: "圖資一", department_code: null } as Course;
 
 describe("official department identity", () => {
+  it("recognizes an exact official name across undergraduate, evening and graduate divisions only", () => {
+    const day = { ...profile, division: "日間部", department_identity: "D:10:department",
+      official_department_type: "department", official_department_name_zh: "圖書資訊學系" } as Profile;
+    const grad = { ...course, division: "研究所", department_identity: "G:106:department",
+      official_department_type: "department", official_department_name_zh: "圖書資訊學系碩士班" } as Course;
+    expect(sameDepartment(grad, day)).toBe(true);
+    expect(sameDepartment({ ...grad, division: "進修部", department_identity: "C:10:department",
+      official_department_name_zh: "圖書資訊學系" }, day)).toBe(true);
+    expect(sameDepartment({ ...grad, official_department_name_zh: "資訊管理學系碩士班" }, day)).toBe(false);
+    expect(sameDepartment({ ...grad, official_department_type: "program" }, day)).toBe(false);
+  });
   it("normalizes grade and official suffixes", () => {
     expect(normalizeDepartmentLabel("圖書資訊學系碩士班")).toBe("圖書資訊");
     expect(normalizeDepartmentLabel("圖資一")).toBe("圖資");

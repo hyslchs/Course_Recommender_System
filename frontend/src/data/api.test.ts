@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { artifactCacheKey, embedQuery, embedQueryDetailed } from "./api";
 import type { ArtifactManifest } from "@/domain/types";
+import { checkedWeeklyScores } from "@/domain/weeklyScores";
 
 const manifest: ArtifactManifest = {
   artifact_version: "fju_recommender_v3",
@@ -20,6 +21,16 @@ const manifest: ArtifactManifest = {
 };
 
 describe("artifact cache keys", () => {
+  it("prevents mismatched or incomplete weekly score rows from reaching the ranker", () => {
+    const reply = { index_sha256: "index-a", embeddings_sha256: "vectors-a", scores: [0, null] };
+    expect(checkedWeeklyScores(reply, manifest, 2)).toEqual([0, null]);
+    expect(checkedWeeklyScores(undefined, manifest, 2)).toBeUndefined();
+    expect(() => checkedWeeklyScores(reply, manifest, 3)).toThrow();
+    expect(() => checkedWeeklyScores({ ...reply, index_sha256: "other" }, manifest, 2)).toThrow();
+    expect(() => checkedWeeklyScores({ ...reply, embeddings_sha256: "other" }, manifest, 2)).toThrow();
+    expect(() => checkedWeeklyScores({ ...reply, scores: [NaN, 1] }, manifest, 2)).toThrow();
+  });
+
   it("changes when the catalog file hash changes", () => {
     const changed = {
       ...manifest,

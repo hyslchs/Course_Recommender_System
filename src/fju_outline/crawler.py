@@ -169,7 +169,7 @@ async def fetch_course_outline(
         safe_get("info_and_book", DETAIL_ENDPOINTS["info_and_book"], **common),
         safe_get("course_progress", DETAIL_ENDPOINTS["course_progress"], **common),
         safe_get("methods", DETAIL_ENDPOINTS["methods"], **common),
-        safe_get("tch_leaves", DETAIL_ENDPOINTS["tch_leaves"], jonCouSn=jon_cou_sn),
+        safe_get("tch_leaves", DETAIL_ENDPOINTS["tch_leaves"], **common, PageNumber=1, PageSize=100),
     )
     record = {
         "hy": hy,

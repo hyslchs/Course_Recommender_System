@@ -6,6 +6,8 @@ import { deleteRecord, putRecord } from "@/data/db";
 import { track, trackWithLegacy } from "@/analytics/client";
 import { useSearchSurface } from "@/analytics/search";
 import { courseConflictCounts, courseConflicts, meetingConflictCounts, meetingsConflict } from "@/domain/eligibility";
+import { coursesInPlan } from "@/domain/scheduleUtils";
+import { describeConflicts } from "@/pages/schedule/conflictDetails";
 import { departmentRelation } from "@/domain/department";
 import { useLocalDataState, useLocalRecords, useProfile } from "@/hooks/localData";
 import { useSchedulePlans } from "@/hooks/useSchedulePlans";
@@ -96,7 +98,7 @@ export function CourseRowActions({ course, position }: { course: Course; positio
     if (!plan) plan = { id: crypto.randomUUID(), name: "我的課表", entries: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     let scheduledCourses: Course[];
     try {
-      scheduledCourses = await fetchCoursesByIds(plan.entries.map((entry) => entry.courseId));
+      scheduledCourses = coursesInPlan(await fetchCoursesByIds(plan.entries.map((entry) => entry.courseId)), plan);
     } catch (error) {
       notify("無法檢查目前課表：" + (error as Error).message, "error");
       return;
@@ -107,11 +109,11 @@ export function CourseRowActions({ course, position }: { course: Course; positio
     const fixedCounts = meetingConflictCounts(course.meetings, (plan.fixedEntries ?? []).flatMap((entry) => entry.meetings));
     if (courseConflict.conflict || fixedConflict.conflict) {
       trackWithLegacy("schedule_conflict", { actual_conflict_count: courseCounts.actual + fixedCounts.actual, uncertain_conflict_count: courseCounts.uncertain + fixedCounts.uncertain, action: "course_added" }, { conflict_count: 1, action: "course_added" });
-      setConflictRequest({ plan, message: "這門課與目前課表衝堂。仍要加入嗎？" }); return;
+      setConflictRequest({ plan, message: (describeConflicts(course, scheduledCourses, plan.fixedEntries) || "這門課與目前課表衝堂。") + "仍要加入嗎？" }); return;
     }
     if (courseConflict.uncertain || fixedConflict.uncertain) {
       trackWithLegacy("schedule_conflict", { actual_conflict_count: courseCounts.actual, uncertain_conflict_count: Math.max(1, courseCounts.uncertain + fixedCounts.uncertain), action: "course_added" }, { conflict_count: 1, action: "course_added" });
-      setConflictRequest({ plan, message: "週次資料不完整，可能衝堂。仍要加入嗎？" }); return;
+      setConflictRequest({ plan, message: (describeConflicts(course, scheduledCourses, plan.fixedEntries) || "週次資料不完整，可能衝堂。") + "仍要加入嗎？" }); return;
     }
     await commitSchedule(plan);
   };
@@ -139,7 +141,7 @@ export function CourseRowActions({ course, position }: { course: Course; positio
       that with room while keeping a row the height of its text, and `gap-2` is
       the 8px separation adjacent targets need.
     */
-    <div className="flex items-center gap-2">
+    <div className="explore-row-actions">
       <Tooltip closeDelay={300} delay={700}>
         <Button
           aria-label={scheduleLabel}
@@ -170,6 +172,7 @@ export function CourseRowActions({ course, position }: { course: Course; positio
         </ToggleButton>
         <Tooltip.Content>{favoriteLabel}</Tooltip.Content>
       </Tooltip>
+      {scheduled && <span className="explore-added">已加入課表</span>}
       <ConfirmDialog
         busy={pending === "schedule"}
         confirmLabel="仍要加入"

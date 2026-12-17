@@ -117,6 +117,10 @@ def test_health_catalog_and_embedding_api(tmp_path):
         assert decoded_summary["courses"][0]["course_id"] == "1"
         assert "sections" not in decoded_summary["courses"][0]
         assert decoded_summary["search_index"]["document_count"] == 1
+        compact = client.get("/api/v1/catalog/summary?include_search_index=false")
+        assert deserialize_catalog_summary(compact.json()) == {
+            key: value for key, value in decoded_summary.items() if key != "search_index"
+        }
         departments = client.get("/api/v1/departments")
         assert departments.status_code == 200
         assert departments.json()["schema_version"].startswith("fju_department_catalog_")
@@ -400,6 +404,7 @@ def test_ai_request_body_limit_is_preserved(tmp_path):
 
 
 def test_batch_embedding_features_and_route_artifacts(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setenv("FJU_COMPOUND_QUERY_ENABLED", "0")
     with _client(tmp_path) as client:
         response = client.post("/api/v1/query-embeddings", json={"texts": ["資料庫", "後端"]})
@@ -411,11 +416,13 @@ def test_batch_embedding_features_and_route_artifacts(tmp_path, monkeypatch):
         assert client.post("/api/v1/query-embeddings", json={"texts": ["x" * 501]}).status_code == 422
         assert client.post("/api/v1/query-embeddings", json={"texts": ["資料庫"], "profile": {}}).status_code == 422
         assert client.get("/api/v1/features").json() == {
+            "search_plan_enabled": False,
+            "search_plan_version": "llm-search-plan-v1",
             "compound_query_enabled": False,
-                "query_analysis_version": "deterministic-v1",
-                "analytics_enabled": False,
-                "analytics_instrumentation_v3": False,
-                "ai_assistant_enabled": False,
+            "query_analysis_version": "deterministic-v1",
+            "analytics_enabled": False,
+            "analytics_instrumentation_v3": False,
+            "ai_assistant_enabled": False,
             "ai_model": "gpt-5.6-luna",
             "ai_max_question_chars": 500,
         }

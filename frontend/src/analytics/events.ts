@@ -98,6 +98,7 @@ export type ConflictAction =
   | "remove_course";
 
 export type ApiEndpointName =
+  | "search_plan"
   | "ai_ask"
   | "catalog_data"
   | "catalog_summary"
@@ -106,6 +107,7 @@ export type ApiEndpointName =
   | "course_detail"
   | "courses"
   | "courses_batch"
+  | "weekly_passages"
   | "courses_lookup"
   | "departments"
   | "embeddings_data"
@@ -133,6 +135,7 @@ export type ErrorCode =
   | "COURSE_LOOKUP_FAILED"
   | "COURSE_QUERY_FAILED"
   | "EMBEDDING_REQUEST_FAILED"
+  | "RECOMMENDATION_REQUEST_FAILED"
   | "LOCAL_STORAGE_FAILED"
   | "RENDER_ERROR"
   | "SCHEDULE_WRITE_FAILED"

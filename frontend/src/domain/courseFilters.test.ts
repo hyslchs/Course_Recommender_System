@@ -50,6 +50,15 @@ function filters(patch: Partial<AdvancedCourseFilters> = {}): AdvancedCourseFilt
 }
 
 describe("advanced hard course filters", () => {
+  it("requires all meetings to fit inside the available sections when recommending", () => {
+    const available = filters({ classTime: { mode: "sections", sections: ["D1", "D2"], within: true } });
+    expect(matchesAdvancedCourseFilters(course, available)).toBe(false);
+    expect(matchesAdvancedCourseFilters({ ...course, meetings: course.meetings.slice(0, 1) }, available)).toBe(true);
+    expect(matchesAdvancedCourseFilters({ ...course, meetings: [] }, available)).toBe(false);
+    expect(matchesAdvancedCourseFilters({ ...course, meetings: [...course.meetings.slice(0, 1),
+      { ...course.meetings[0], sections: [] }] }, available)).toBe(false);
+  });
+
   it("matches any selected exact section across every meeting", () => {
     expect(matchesAdvancedCourseFilters(course, filters({ classTime: { mode: "sections", sections: ["D1"] } }))).toBe(true);
     expect(matchesAdvancedCourseFilters(course, filters({ classTime: { mode: "sections", sections: ["D4", "D5"] } }))).toBe(true);
@@ -75,6 +84,20 @@ describe("advanced hard course filters", () => {
     expect(matchesAdvancedCourseFilters(course, filters({ assessmentStyle: "writing" }))).toBe(true);
     expect(matchesAdvancedCourseFilters(course, filters({ assessmentStyle: "no_exams" }))).toBe(false);
     expect(matchesAdvancedCourseFilters(course, filters({ assessmentStyle: "writing", assessmentMethodIds: ["7"], assessmentMethodCriterion: { mode: "minimum", minPercent: 30 } }))).toBe(true);
+  });
+
+  it("does not interpret missing or zeroed assessment data as no exams", () => {
+    const selected = filters({ assessmentStyle: "no_exams" });
+    expect(matchesAdvancedCourseFilters({ ...course, assessments: [] }, selected)).toBe(false);
+    expect(matchesAdvancedCourseFilters({ ...course, assessments: [{ id: "11", percent: 0 }] }, selected)).toBe(false);
+    expect(matchesAdvancedCourseFilters({ ...course, assessments: [{ id: "11", percent: 100 }] }, selected)).toBe(true);
+  });
+
+  it("checks excluded sections against every meeting and rejects missing schedules", () => {
+    const selected = filters({ excludedSections: ["D1"] });
+    expect(matchesAdvancedCourseFilters({ ...course, meetings: [] }, selected)).toBe(false);
+    expect(matchesAdvancedCourseFilters({ ...course, meetings: [{ weekday: 1, sections: ["D1", "D2"], week_pattern: "A", room: "" }] }, selected)).toBe(false);
+    expect(matchesAdvancedCourseFilters({ ...course, meetings: [{ weekday: 1, sections: ["D2"], week_pattern: "A", room: "" }] }, selected)).toBe(true);
   });
 
   it("matches both online kinds, either teacher, and rejects missing new data safely", () => {

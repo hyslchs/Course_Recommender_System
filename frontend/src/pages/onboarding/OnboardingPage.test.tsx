@@ -53,8 +53,8 @@ function department(code: string, nameZh: string, departmentType: string, label 
  */
 const catalog = {
   departments: [
-    { division_code: "D", division_name_zh: "日間部", ...department("10", "圖書資訊學系", "department", "圖資") },
-    { division_code: "D", division_name_zh: "日間部", ...department("52", "資訊工程學系", "department", "資工") },
+    { division_code: "D", division_name_zh: "日間部", ...department("10", "圖書資訊學系", "department", "10-圖書資訊學系") },
+    { division_code: "D", division_name_zh: "日間部", ...department("52", "資訊工程學系", "department", "52-資訊工程學系") },
     { division_code: "D", division_name_zh: "日間部", ...department("77", "全人教育學位學程", "degree_program") },
     { division_code: "C", division_name_zh: "進修部", ...department("91", "進修部企業管理學系", "department") },
   ],
@@ -199,6 +199,31 @@ describe("OnboardingPage — department ComboBox", () => {
     expect(optionNames(list)[0]).toContain(expected);
   });
 
+  it("shows restore and waits for a department before describing groups", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: /已有備份/ })).toBeEnabled();
+    expect(screen.getByText(/選好系所後/)).toBeInTheDocument();
+    expect(screen.queryByText(/沒有偵測到/)).not.toBeInTheDocument();
+  });
+
+  it("keeps multiple abbreviation matches visible until a formal selection", async () => {
+    const user = userEvent.setup();
+    apiMocks.getDepartmentCatalog.mockResolvedValue({
+      ...catalog,
+      departments: ["企業管理學系", "國際企業管理學系"].map((name, index) => ({
+        division_code: "D", division_name_zh: "日間部", ...department(String(index), name, "department", name),
+      })),
+    });
+    renderPage();
+    const list = await openDepartments(user);
+    await user.keyboard("企管");
+    await waitFor(() => expect(optionNames(list)).toHaveLength(2));
+    expect(departmentField()).toHaveValue("企管");
+    expect(apiMocks.getClassGroups).not.toHaveBeenCalled();
+    await user.click(within(list).getByText("國際企業管理學系"));
+    await waitFor(() => expect(departmentField()).toHaveValue("國際企業管理學系（1）"));
+  });
+
   it("is fully operable from the keyboard", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -220,13 +245,6 @@ describe("OnboardingPage — department ComboBox", () => {
     expect(departmentField()).toHaveValue("資訊工程學系（52）");
   });
 
-  /**
-   * The old implementation mirrored the selected option's text into
-   * `departmentInput`, then had to un-mirror it through `departmentSearchTerm`
-   * so re-opening the list did not show a single result. React Aria's
-   * show-all-on-focus does that now — but only while the collection is
-   * uncontrolled, which is why `items` is never passed.
-   */
   it("shows the whole list again after re-focusing a committed selection", async () => {
     const user = userEvent.setup();
     renderPage();

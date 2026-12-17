@@ -4,7 +4,7 @@
 
 An open-source course discovery and course-selection decision-support system for students at Fu Jen Catholic University.
 
-The project combines structured course-outline data, semantic retrieval, BM25 lexical search, eligibility rules, filters, and timetable information to help students discover and compare courses.
+The project combines structured course-outline data, vector search, eligibility rules, filters, and timetable information to help students discover and compare courses.
 
 > This is an independent open-source project. It is not an official Fu Jen Catholic University service.
 
@@ -17,54 +17,33 @@ The project combines structured course-outline data, semantic retrieval, BM25 le
 ## Features
 
 * **Semantic course search** — describe what you want to learn in natural language instead of relying only on exact course-title matches.
-* **Hybrid retrieval** — combines course embeddings with field-weighted BM25 lexical search.
+* **Vector ranking** — compares the learning topic with course embeddings.
 * **Eligibility-aware recommendations** — uses available study-level, department, grade, prerequisite, and audience information.
 * **Course filtering** — filter courses by schedule, credits, course type, department, teaching method, assessment method, language, and other available metadata.
 * **Timetable and conflict detection** — compare courses while detecting conflicts with an existing schedule.
-* **Course-family deduplication and diversity** — groups closely related offerings and uses diversity-aware ranking to avoid filling the result list with near-duplicates.
+* **Course sections** — groups alternative sections under one result.
 * **Local-first student data** — profiles, completed courses, favorites, dismissed courses, schedules, and recommendation preferences are stored in browser IndexedDB.
-* **No generative LLM in the core recommendation path** — the main recommender uses embeddings, deterministic query processing, filtering, and ranking rather than Chat Completion.
-* **Optional compound-query analysis** — a deterministic frontend parser can recognize multiple goals, exclusions, contexts, and supported hard constraints. This feature is controlled by `FJU_COMPOUND_QUERY_ENABLED` and is disabled by default.
+* **LLM query parsing** — splits a sentence into a learning topic and hard conditions, then applies shared removable filter tags. Filtering and ranking remain deterministic.
+
 
 ## How Recommendation Works
 
-The recommendation pipeline is primarily executed in the browser.
+The backend LLM splits the original sentence into a topic and hard filters. The browser executes shared filters before vector ranking. See [configuration and limitations](docs/llm-search-plan.md).
 
 ```text
-User query
-    │
-    ├─────────────────────────────────────┐
-    │                                     │
-    ▼                                     ▼
-FastAPI query-embedding API         Deterministic query analysis
-    │                               (when enabled)
-    ▼                                     │
-Query vector                              │
-    │                                     │
-    └─────────────────┬───────────────────┘
-                      ▼
-              Browser-side ranking
-                      │
-        ┌─────────────┴─────────────┐
-        ▼                           ▼
-Dense semantic ranking        BM25 lexical ranking
-        │                           │
-        └─────────────┬─────────────┘
-                      ▼
-          Reciprocal Rank Fusion
-                      │
-                      ▼
-       Eligibility / hard constraints
-       Schedule / user-selected filters
-                      │
-                      ▼
-           Course-family grouping
-                      │
-                      ▼
-          Diversity selection (MMR)
-                      │
-                      ▼
-             Recommended courses
+Original sentence
+    ↓
+Backend LLM → validated search plan
+    ├─ Hard conditions → shared filters and removable tags
+    └─ Learning topic → query embedding
+                         ↓
+Apply filters, eligibility and timetable checks FIRST
+                         ↓
+Score only eligible candidates with vector similarity
+                         ↓
+Group alternative sections → results and unsupported requests
+
+Filter-only requests skip query embeddings and relevance ranking.
 ```
 
 ### Dense retrieval
@@ -85,20 +64,7 @@ The exact model revision, canonical-data checksum, artifact checksums, and build
 
 [`artifact-locks/1151-embeddinggemma-768.json`](artifact-locks/1151-embeddinggemma-768.json)
 
-### Lexical retrieval
-
-The frontend also builds a field-weighted BM25 index over:
-
-* course title
-* course objective
-* weekly progress
-* prerequisites
-* materials
-* skills
-
-The dense and lexical rankings are combined using **Reciprocal Rank Fusion (RRF)**.
-
-### Eligibility, filtering, and diversity
+### Eligibility, filtering, and course sections
 
 Before a course is presented as a recommendation, the frontend can account for information such as:
 
@@ -115,9 +81,9 @@ Before a course is presented as a recommendation, the frontend can account for i
 
 Confirmed restrictions may block a course. Conditions that cannot be determined from available data can instead remain marked as requiring confirmation.
 
-After retrieval, similar course offerings are grouped into course families and a **Maximal Marginal Relevance (MMR)** step is used to improve result diversity.
+Search uses [phase two, group D](evaluation/aggregation/README.md). The browser combines the whole-course similarity (70%) with the highest weekly similarity (30%) from the server. Missing weeks or an absent index fall back to the whole-course score. Ties use catalog order. The highest score determines the rank of a family. A profile can affect which section is displayed first within a family. Build the weekly index with `python -m fju_outline.weekly new-vector-data/1151-embeddinggemma-768` before starting the API.
 
-### Compound queries
+### Legacy compound queries
 
 The repository also contains an optional deterministic query-analysis layer for queries such as:
 
@@ -129,7 +95,7 @@ The repository also contains an optional deterministic query-analysis layer for 
 
 It can distinguish supported relations such as single-goal, coverage, intersection, filtering, exclusions, and selected metadata constraints.
 
-It does **not** use a generative LLM to interpret these searches.
+This legacy analyzer does not use a generative LLM. It is separate from the recommendation page's LLM search-plan flow.
 
 The feature is disabled by default:
 
@@ -150,8 +116,8 @@ Evaluation material for this feature is available in [`evaluation/`](evaluation/
 │ • Course discovery UI                        │
 │ • Query analysis                             │
 │ • Eligibility and schedule checks            │
-│ • Dense + BM25 + RRF ranking                 │
-│ • Course-family grouping + MMR               │
+│ • Vector similarity ranking                  │
+│ • Group alternative sections                 │
 │ • IndexedDB user data                        │
 │ • Cached catalog and vector artifacts        │
 └──────────────────────┬───────────────────────┘
@@ -189,8 +155,8 @@ Evaluation material for this feature is available in [`evaluation/`](evaluation/
 | Client-side state | IndexedDB, TanStack Query    |
 | Backend           | FastAPI                      |
 | Embedding         | EmbeddingGemma               |
-| Retrieval         | Dense retrieval + BM25 + RRF |
-| Diversification   | MMR                          |
+| Retrieval         | Vector dot product           |
+| Course sections   | Group alternatives                          |
 | Data pipeline     | Python                       |
 | Deployment        | Docker                       |
 
@@ -407,7 +373,7 @@ An optional AI course assistant is also implemented separately from the main rec
 
 The example configuration leaves the key empty, so the feature is not enabled by default.
 
-Neither feature is required for the core semantic recommendation flow.
+Analytics and the AI assistant remain optional. The recommendation page's sentence parser requires an AI service; manual filtering on the Explore page remains available without it.
 
 See [`.env.example`](.env.example) for the available runtime configuration.
 

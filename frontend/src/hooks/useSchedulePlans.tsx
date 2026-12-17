@@ -7,6 +7,7 @@ import {
   type ActiveSchedulePreference,
 } from "@/domain/scheduleUtils";
 import type { SchedulePlan } from "@/domain/types";
+import { isCurrent } from "@/domain/semester";
 
 export interface SchedulePlanContextValue {
   plans: SchedulePlan[];
@@ -26,7 +27,8 @@ export const SchedulePlanContext = createContext<SchedulePlanContextValue>({
  */
 export function SchedulePlanProvider({ children }: { children: ReactNode }) {
   const { writable } = useLocalDataState();
-  const plans = useLocalRecords<SchedulePlan>("schedulePlans");
+  const allPlans = useLocalRecords<SchedulePlan>("schedulePlans");
+  const plans = useMemo(() => allPlans.filter(isCurrent), [allPlans]);
   const preferences = useLocalRecords<ActiveSchedulePreference>("recommendationPreferences");
   const activePreference = preferences.find((item) => item.id === ACTIVE_SCHEDULE_PREFERENCE_ID);
   const [volatilePlanId, setVolatilePlanId] = useState<string>();
