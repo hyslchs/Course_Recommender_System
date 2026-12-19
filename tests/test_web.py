@@ -65,6 +65,51 @@ def test_rate_limit_key_uses_trusted_cloudflare_client_ip(monkeypatch):
     assert not limiter.allow(first)
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_public_http_redirect_preserves_path_and_query(monkeypatch, method):
+    monkeypatch.setenv("FJU_TRUSTED_PROXY_IPS", "172.24.0.1/32")
+    target = "/courses/a%2Fb/%E8%AA%B2?q=a+b&q=a%20b&n=&v=%23%3F"
+    headers = {
+        "Host": "CRS.Sixhuang.com:80",
+        "X-Forwarded-Proto": "http",
+        "X-Forwarded-Host": "unrelated.example",
+    }
+    with TestClient(create_app(load_runtime=False), client=("172.24.0.1", 1234)) as client:
+        response = client.request(method, target, headers=headers, follow_redirects=False)
+    assert response.status_code == 308
+    assert response.headers["location"] == "https://crs.sixhuang.com" + target
+    assert response.headers["cache-control"] == "no-store"
+    assert "strict-transport-security" not in response.headers
+
+
+@pytest.mark.parametrize("peer,protocols", [
+    ("172.24.0.1", []),
+    ("172.24.0.1", ["https", "http"]),
+    ("172.24.0.1", ["https,http"]),
+    ("198.51.100.9", ["https"]),
+])
+def test_public_https_requires_unambiguous_protocol_from_trusted_peer(monkeypatch, peer, protocols):
+    monkeypatch.setenv("FJU_TRUSTED_PROXY_IPS", "172.24.0.1/32")
+    headers = [("Host", "crs.sixhuang.com")] + [("X-Forwarded-Proto", value) for value in protocols]
+    with TestClient(create_app(load_runtime=False), client=(peer, 1234)) as client:
+        response = client.get("/health/live", headers=headers, follow_redirects=False)
+    assert response.status_code == 308
+    assert response.headers["location"] == "https://crs.sixhuang.com/health/live"
+
+
+def test_hsts_only_applies_to_public_https_without_changing_local_http(monkeypatch):
+    monkeypatch.setenv("FJU_TRUSTED_PROXY_IPS", "172.24.0.1/32")
+    headers = {"Host": "crs.sixhuang.com:443", "X-Forwarded-Proto": "https"}
+    with TestClient(create_app(load_runtime=False), client=("172.24.0.1", 1234)) as client:
+        response = client.get("/health/live", headers=headers, follow_redirects=False)
+        assert response.status_code == 200
+        assert response.headers["strict-transport-security"] == "max-age=3600"
+        for host in ("127.0.0.1:8080", "localhost:8080", "crs.sixhuang.com.example", "other.sixhuang.com"):
+            local = client.get("/health/live", headers={"Host": host}, follow_redirects=False)
+            assert local.status_code == 200
+            assert "strict-transport-security" not in local.headers
+
+
 def test_development_missing_trusted_proxy_uses_local_peers(monkeypatch):
     monkeypatch.setenv("FJU_ENV", "development")
     monkeypatch.delenv("FJU_TRUSTED_PROXY_IPS", raising=False)

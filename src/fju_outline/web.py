@@ -15,9 +15,10 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import cached_property
-from ipaddress import ip_address, ip_network
+from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from pathlib import Path
 from typing import Any, AsyncIterator
+from urllib.parse import quote_from_bytes
 
 import numpy as np
 import orjson
@@ -92,6 +93,7 @@ def runtime_artifacts() -> Path:
 
 
 MAX_REQUEST_BYTES = 16 * 1024
+PUBLIC_HOST = "crs.sixhuang.com"
 DEVELOPMENT_TRUSTED_PROXY_IPS = "127.0.0.1,::1"
 DOCS_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
 mimetypes.add_type("application/javascript", ".js")
@@ -622,6 +624,35 @@ def _trusted_proxy_networks() -> list[Any]:
     return networks
 
 
+def _trusted_peer(address: IPv4Address | IPv6Address) -> bool:
+    return any(address in network for network in _trusted_proxy_networks())
+
+
+def _public_https(request: Request) -> bool:
+    # TLS ends at Cloudflare. Only the configured tunnel peer can report
+    # the visitor scheme, and multiple or ambiguous values fail closed.
+    protocols = request.headers.getlist("x-forwarded-proto")
+    if len(protocols) != 1 or protocols[0].strip().lower() != "https" or not request.client:
+        return False
+    try:
+        return _trusted_peer(ip_address(request.client.host))
+    except ValueError:
+        return False
+
+
+def _https_redirect(request: Request) -> Response:
+    # Keep URL escapes and repeated query parameters intact. Never derive
+    # the destination authority from Host or any forwarded header.
+    raw_path = request.scope.get("raw_path") or request.scope["path"].encode()
+    safe = "/%:;@!$&'()*+,=[]"
+    path = quote_from_bytes(raw_path, safe=safe)
+    if not path.startswith("/"):
+        path = "/" + path
+    query = quote_from_bytes(request.scope["query_string"], safe=safe + "?")
+    location = f"https://{PUBLIC_HOST}{path}" + (f"?{query}" if query else "")
+    return Response(status_code=308, headers={"Location": location, "Cache-Control": "no-store"})
+
+
 def get_rate_limit_client_key(request: Request) -> str:
     """Return a rate-limit key without unconditionally trusting proxy headers.
 
@@ -636,7 +667,7 @@ def get_rate_limit_client_key(request: Request) -> str:
         peer_address = ip_address(peer)
     except ValueError:
         return f"peer:{peer}"
-    if any(peer_address in network for network in _trusted_proxy_networks()):
+    if _trusted_peer(peer_address):
         supplied = request.headers.get("cf-connecting-ip", "").strip()
         try:
             client_address = ip_address(supplied)
@@ -815,10 +846,18 @@ def create_app(
 
     @application.middleware("http")
     async def security_hardening(request: Request, call_next):
-        if not docs_enabled and request.url.path.rstrip("/") in DOCS_PATHS:
+        # Keep loopback HTTP health checks independent of the public tunnel.
+        host, separator, port = request.headers.get("host", "").strip().lower().partition(":")
+        public_site = host.removesuffix(".") == PUBLIC_HOST and (not separator or port.isdigit())
+        secure_public_request = public_site and _public_https(request)
+        if public_site and not secure_public_request:
+            response = _https_redirect(request)
+        elif not docs_enabled and request.url.path.rstrip("/") in DOCS_PATHS:
             response = JSONResponse({"detail": "Not Found"}, status_code=404)
         else:
             response = await call_next(request)
+        if secure_public_request:
+            response.headers["Strict-Transport-Security"] = "max-age=3600"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
