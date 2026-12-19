@@ -128,10 +128,10 @@ Evaluation material for this feature is available in [`evaluation/`](evaluation/
 │                                              │
 │ • Course catalog APIs                        │
 │ • Facets / department metadata               │
+│ • Optional LLM parsing and usage limits      │
 │ • Query embedding                            │
 │ • Catalog and embedding artifacts            │
 │ • Optional analytics                         │
-│ • Optional AI assistant                      │
 └──────────────────────┬───────────────────────┘
                        │
                        ▼
@@ -367,13 +367,11 @@ Analytics support exists in the backend and frontend, but the example configurat
 FJU_ANALYTICS_ENABLED=0
 ```
 
-**AI course assistant**
+**Search query parsing**
 
-An optional AI course assistant is also implemented separately from the main recommender. It requires an explicitly configured `OPENAI_API_KEY`.
+With `OPENAI_API_KEY` configured on the server and `FJU_SEARCH_PLAN_ENABLED=1`, the recommendation page sends search text to a large language model (LLM) to identify the learning topic and filter conditions. The application compares vectors and ranks courses locally.
 
-The example configuration leaves the key empty, so the feature is not enabled by default.
-
-Analytics and the AI assistant remain optional. The recommendation page's sentence parser requires an AI service; manual filtering on the Explore page remains available without it.
+Leave the key empty or set `FJU_SEARCH_PLAN_ENABLED=0` to use the full search text as the topic and set filters manually. See [search settings and usage limits](docs/llm-search-plan.md).
 
 See [`.env.example`](.env.example) for the available runtime configuration.
 

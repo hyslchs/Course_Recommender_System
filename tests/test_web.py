@@ -3,16 +3,19 @@ from __future__ import annotations
 import builtins
 import hashlib
 import json
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+from fju_outline.ai_usage import UsageLedger
 from fju_outline.artifacts import build_artifacts, deserialize_catalog_summary
 from fju_outline.course_search import build_course_search_counts_payload
 import fju_outline.web as web_module
@@ -419,10 +422,8 @@ def test_embedding_api_rejects_profile_fields_and_blank_text(tmp_path):
         assert response.status_code == 422
 
 
-def test_ai_endpoint_is_disabled_without_api_key(tmp_path, monkeypatch):
+def test_search_plan_is_disabled_without_api_key(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    import fju_outline.web as web_module
-
     original_import = builtins.__import__
 
     def reject_openai_import(name, *args, **kwargs):
@@ -431,81 +432,97 @@ def test_ai_endpoint_is_disabled_without_api_key(tmp_path, monkeypatch):
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", reject_openai_import)
-    assert web_module._build_rag_service([]) is None
+    assert web_module._build_search_plan_service({}) is None
     with _client(tmp_path) as client:
-        response = client.post(
-            "/api/v1/ai/ask",
-            json={"question": "推薦資料科學課", "context": {}, "hard_constraints": {}},
-        )
-        assert response.status_code == 503
+        assert client.post("/api/v1/search-plan", json={"text": "資料科學"}).status_code == 503
+        assert client.post("/api/v1/query-embedding", json={"text": "資料科學"}).status_code == 200
 
 
-def test_missing_api_key_blocks_even_an_injected_rag_service(tmp_path, monkeypatch):
-    class ProviderSpy:
-        calls = 0
-
-        def ask(self, payload):
-            self.calls += 1
-            return {"answer": "unexpected", "recommendations": []}
-
-    monkeypatch.setenv("OPENAI_API_KEY", "")
-    output = tmp_path / "artifacts"
-    build_artifacts([_record("1", "資料科學")], output, encoder=FakeEncoder(), year=115, semester=1)
-    spy = ProviderSpy()
-    app = create_app(
-        store=ArtifactStore(output),
-        query_encoder=FakeQueryEncoder(),
-        rag_service=spy,
-        load_runtime=False,
-    )
-    with TestClient(app) as client:
-        response = client.post(
-            "/api/v1/ai/ask",
-            json={"question": "推薦資料科學課", "context": {}, "hard_constraints": {}},
-        )
-        assert response.status_code == 503
-        assert spy.calls == 0
-        assert client.get("/api/v1/features").json()["ai_assistant_enabled"] is False
-
-
-@pytest.mark.parametrize("search,assistant", [(True, False), (False, True), (False, False), (True, True)])
-def test_search_and_assistant_switches_are_independent(tmp_path, monkeypatch, search, assistant):
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
-    monkeypatch.setenv("FJU_SEARCH_PLAN_ENABLED", str(int(search)))
-    monkeypatch.setenv("FJU_AI_ASSISTANT_ENABLED", str(int(assistant)))
-    built = []
-
+def test_missing_api_key_blocks_even_an_injected_planner(monkeypatch):
     class Provider:
         def parse(self, text):
-            return {"semanticQuery": text}
+            pytest.fail("An unconfigured planner must not send a request")
 
-        def ask(self, payload):
-            return {"answer": "ok"}
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    with TestClient(create_app(search_plan_service=Provider(), load_runtime=False)) as client:
+        assert client.post("/api/v1/search-plan", json={"text": "Python"}).status_code == 503
+        assert client.get("/api/v1/features").json()["search_plan_enabled"] is False
 
-    def build(name):
-        built.append(name)
-        return Provider()
 
-    monkeypatch.setattr(web_module, "_build_rag_service", lambda _: build("assistant"))
-    monkeypatch.setattr(web_module, "_build_search_plan_service", lambda _: build("search"))
+@pytest.mark.parametrize("flag,enabled", [("1", True), ("0", False), ("invalid", False)])
+def test_search_plan_switch_preserves_vector_search(tmp_path, monkeypatch, flag, enabled):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("FJU_SEARCH_PLAN_ENABLED", flag)
+
+    def build(_):
+        assert enabled
+        return SimpleNamespace(parse=lambda text: {"semanticQuery": text})
+
+    monkeypatch.setattr(web_module, "_build_search_plan_service", build)
     with _client(tmp_path) as client:
-        assert ("search" in built) == search
-        assert ("assistant" in built) == assistant
         features = client.get("/api/v1/features").json()
         ready = client.get("/health/ready").json()
-        assert features["search_plan_enabled"] is search
-        assert ready["query_planner_mode"] == ("llm" if search else "disabled")
-        assert features["ai_assistant_enabled"] is ready["ai_assistant_enabled"] is assistant
+        assert features["search_plan_enabled"] is enabled
+        assert ready["query_planner_mode"] == ("llm" if enabled else "disabled")
+        assert "ai_assistant_enabled" not in ready
+        assert "/api/v1/ai/ask" not in client.app.openapi()["paths"]
+        assert client.post("/api/v1/ai/ask", json={}).status_code in {404, 405}
         plan = client.post("/api/v1/search-plan", json={"text": "Python"})
-        question = client.post("/api/v1/ai/ask", json={"question": "Python", "context": {}, "hard_constraints": {}})
-        assert plan.status_code == (200 if search else 503)
-        assert question.status_code == (200 if assistant else 503)
+        assert plan.status_code == (200 if enabled else 503)
+        assert client.post("/api/v1/query-embedding", json={"text": "Python"}).status_code == 200
 
 
-def test_ai_request_body_limit_is_preserved(tmp_path):
+def test_search_plan_quota_survives_restart_and_does_not_block_embeddings(tmp_path, monkeypatch):
+    db = tmp_path / "ai-usage.sqlite3"
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("FJU_SEARCH_PLAN_ENABLED", "1")
+    monkeypatch.setenv("FJU_SEARCH_MODEL", "test-search")
+    monkeypatch.setenv("FJU_AI_USAGE_DB", str(db))
+    monkeypatch.setenv("FJU_AI_MONTHLY_REQUEST_LIMIT", "2")
+    calls = []
+
+    def parse(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(
+            output_parsed={
+                "semanticQuery": "Python",
+                "filters": [{"field": "weekdays", "operator": "exclude", "values": ["5"], "source": "不要星期五"}],
+                "unsupported": [],
+            },
+            usage=SimpleNamespace(input_tokens=20, output_tokens=5),
+        )
+
+    provider = SimpleNamespace(responses=SimpleNamespace(parse=parse))
+    monkeypatch.setattr(web_module, "_build_ai_client", lambda: provider)
+    # Seed the current month with usage from a previous deployment.
+    ledger = UsageLedger(db, monthly_limit=2)
+    ledger.reserve_call("previous-model")
+    ledger.record_result(input_tokens=12, output_tokens=3, success=True)
+    with _client(tmp_path / "first") as client:
+        response = client.post("/api/v1/search-plan", json={"text": "Ｐｙｔｈｏｎ\u200b，不要星期五"})
+        assert response.status_code == 200
+        plan = response.json()
+        assert plan["filters"][0]["values"] == ["5"]
+        assert plan["semanticQuery"] == "Python"
+        assert calls[0]["input"][1]["content"] == "Python,不要星期五"
+        assert calls[0]["model"] == "test-search"
+        assert client.post("/api/v1/query-embedding", json={"text": plan["semanticQuery"]}).json()["vector"] == [1, 0, 0]
+
+    with _client(tmp_path / "second") as client:
+        assert client.post("/api/v1/search-plan", json={"text": "資料科學"}).status_code == 429
+        assert client.post("/api/v1/query-embedding", json={"text": "資料科學"}).status_code == 200
+    assert len(calls) == 1
+    with sqlite3.connect(db) as connection:
+        assert connection.execute(
+            "SELECT calls, completed, failed, input_tokens, output_tokens, model FROM ai_usage WHERE month = ?",
+            (ledger.current_month(),),
+        ).fetchone() == (2, 2, 0, 32, 8, "test-search")
+
+
+def test_search_plan_request_body_limit_is_preserved(tmp_path):
     with _client(tmp_path) as client:
         response = client.post(
-            "/api/v1/ai/ask",
+            "/api/v1/search-plan",
             content=b"{" + b"x" * (16 * 1024) + b"}",
             headers={"content-type": "application/json"},
         )
@@ -532,9 +549,6 @@ def test_batch_embedding_features_and_route_artifacts(tmp_path, monkeypatch):
             "query_analysis_version": "deterministic-v1",
             "analytics_enabled": False,
             "analytics_instrumentation_v3": False,
-            "ai_assistant_enabled": False,
-            "ai_model": "gpt-5.6-luna",
-            "ai_max_question_chars": 500,
         }
         assert client.get("/api/v1/query-routes/index").status_code == 200
         assert client.get("/api/v1/query-routes/data").status_code == 200

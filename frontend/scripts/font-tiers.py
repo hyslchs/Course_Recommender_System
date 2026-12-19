@@ -13,7 +13,7 @@ TIERS (see .whl/plan/decision-fonts.md)
      departments, teachers, rooms, division/credit meta, plus every literal in
      frontend/src (all UI chrome).
   2  the rest of the corpus (syllabus prose) UNION the remainder of Big5
-     Level 1, so free text — the plan-name input, the LLM assistant — stays
+     Level 1, so free text — the plan-name input, the course search field — stays
      covered. Big5 L1 is the load-bearing half: a corpus-only subset drops
      Big5 coverage to 68.9%.
   3  is NOT listed here. It is computed at build time as

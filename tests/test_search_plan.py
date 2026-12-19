@@ -1,10 +1,11 @@
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from fju_outline.rag import RagError, UsageLedger
-from fju_outline.search_plan import SearchPlanService, search_filter_options
+from fju_outline.ai_usage import UsageLedger
+from fju_outline.search_plan import SearchPlanError, SearchPlanService, search_filter_options
 from fju_outline.web import create_app
 from fju_outline import web
 
@@ -73,7 +74,7 @@ def test_plan_keeps_original_input_and_sends_no_course_corpus():
 ])
 def test_invalid_model_filters_are_rejected_without_leaking_response(filters):
     parser, _ = service({"semanticQuery": "NLP", "filters": filters, "unsupported": []})
-    with pytest.raises(RagError) as error:
+    with pytest.raises(SearchPlanError) as error:
         parser.parse("星期五 NLP")
     assert error.value.status_code == 502
     assert "NLP" not in error.value.message
@@ -81,7 +82,7 @@ def test_invalid_model_filters_are_rejected_without_leaking_response(filters):
 
 def test_contradictory_conditions_do_not_fall_back_to_unfiltered_search():
     parser, _ = service({"semanticQuery": "NLP", "filters": [condition(), condition(operator="exclude")], "unsupported": []})
-    with pytest.raises(RagError) as error:
+    with pytest.raises(SearchPlanError) as error:
         parser.parse("星期五不要星期五的 NLP")
     assert error.value.status_code == 422
 
@@ -143,7 +144,7 @@ def test_scope_choices_compose_with_independent_filters_and_corrections():
 ])
 def test_invalid_scope_combinations_are_rejected(filters):
     parser, _ = service({"semanticQuery": "", "filters": filters, "unsupported": []})
-    with pytest.raises(RagError) as error:
+    with pytest.raises(SearchPlanError) as error:
         parser.parse("外系，進修部，碩士，不限年級")
     assert error.value.status_code == 502
 
@@ -155,7 +156,7 @@ def test_unsupported_preferences_remain_visible():
 
 def test_preference_alone_does_not_run_an_unfiltered_search():
     parser, _ = service({"semanticQuery": "", "filters": [], "unsupported": ["最好不要早八是偏好。"]})
-    with pytest.raises(RagError, match="只有偏好") as error:
+    with pytest.raises(SearchPlanError, match="只有偏好") as error:
         parser.parse("最好不要早八")
     assert error.value.status_code == 422
 
@@ -186,24 +187,46 @@ def test_inspection_only_extends_the_single_development_call(monkeypatch, enviro
 
 def test_refusal_and_provider_errors_are_sanitized():
     parser, client = service(None)
-    with pytest.raises(RagError, match="無法可靠判讀"):
+    with pytest.raises(SearchPlanError, match="無法可靠判讀"):
         parser.parse("Python")
     def fail(**kwargs):
         raise RuntimeError("secret-provider-response")
     client.responses.parse = fail
-    with pytest.raises(RagError) as error:
+    with pytest.raises(SearchPlanError) as error:
         parser.parse("Python")
     assert "secret-provider-response" not in error.value.message
 
 
-def test_usage_limit_is_shared_and_prevents_another_provider_call(tmp_path):
+def test_monthly_limit_prevents_another_provider_call(tmp_path):
     parser, client = service({"semanticQuery": "Python", "filters": [], "unsupported": []})
     parser.ledger = UsageLedger(tmp_path / "usage.sqlite3", monthly_limit=1)
     parser.parse("Python")
-    with pytest.raises(RagError) as error:
+    with pytest.raises(SearchPlanError) as error:
         parser.parse("Python")
     assert error.value.status_code == 429
     assert len(client.responses.calls) == 1
+
+
+def test_blank_input_is_free_and_failed_plans_use_one_reservation(tmp_path):
+    parser, client = service(None)
+    db = tmp_path / "usage.sqlite3"
+    parser.ledger = UsageLedger(db, monthly_limit=1)
+    with pytest.raises(SearchPlanError) as blank:
+        parser.parse(" \u200b\t")
+    assert blank.value.status_code == 422
+    assert not client.responses.calls
+
+    with pytest.raises(SearchPlanError) as failed:
+        parser.parse("資料科學")
+    assert failed.value.status_code == 502
+    with pytest.raises(SearchPlanError) as exhausted:
+        parser.parse("資料科學")
+    assert exhausted.value.status_code == 429
+    assert len(client.responses.calls) == 1
+    with sqlite3.connect(db) as connection:
+        assert connection.execute(
+            "SELECT calls, completed, failed, input_tokens, output_tokens FROM ai_usage"
+        ).fetchall() == [(1, 0, 1, 0, 0)]
 
 
 def test_endpoint_validation_unconfigured_service_and_rate_limit(monkeypatch):

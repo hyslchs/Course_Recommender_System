@@ -36,7 +36,7 @@
  *
  * ── Why not just subset to the corpus ──────────────────────────────────────
  * Because the app has free-text inputs — the plan-name field in
- * `pages/schedule/ScheduleWorkspace.tsx` and the LLM assistant. Measured
+ * `pages/schedule/ScheduleWorkspace.tsx` and the course search field. Measured
  * against Big5 Level 1, a corpus-only subset falls from 99.6% to 68.9%
  * coverage: 1,687 common characters a student could type would render as
  * tofu. Tier 2 carries Big5 L1 precisely so that cannot happen.

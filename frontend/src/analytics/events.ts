@@ -31,7 +31,6 @@ export const MAX_EVENTS_PER_BATCH = 40;
 export const MAX_ANALYTICS_BATCH_BYTES = 15 * 1024;
 
 export type AnalyticsPage =
-  | "assistant"
   | "course_search"
   | "data_management"
   | "not_found"
@@ -99,7 +98,6 @@ export type ConflictAction =
 
 export type ApiEndpointName =
   | "search_plan"
-  | "ai_ask"
   | "catalog_data"
   | "catalog_summary"
   | "catalog_manifest"
@@ -121,7 +119,6 @@ export type ApiEndpointName =
 
 export type ErrorComponent =
   | "app_shell"
-  | "assistant"
   | "catalog"
   | "course_search"
   | "data_management"
@@ -266,7 +263,6 @@ export interface AnalyticsContext {
 }
 
 const ROUTE_PAGES: Readonly<Record<string, AnalyticsPage>> = {
-  "/assistant": "assistant",
   "/data": "data_management",
   "/explore": "course_search",
   "/onboarding": "settings",

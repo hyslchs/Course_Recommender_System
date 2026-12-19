@@ -15,7 +15,6 @@ import { SchedulePlanProvider } from "@/hooks/useSchedulePlans";
 import type { Course } from "@/domain/types";
 
 const apiMocks = vi.hoisted(() => ({
-  askCourseAssistant: vi.fn(),
   embedQuery: vi.fn(),
   getCatalog: vi.fn(),
   getClassGroups: vi.fn(),

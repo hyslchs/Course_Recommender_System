@@ -32,17 +32,6 @@ import { CategoryChip, EligibilityChip } from "./statusPresentation";
 import type { CompletedCourse, Course, CourseSummary, Recommendation, SchedulePlan } from "@/domain/types";
 import type { WeeklyPassage } from "@/domain/weeklyScores";
 
-/** Syllabus field names the assistant may cite, as shown on a recommendation card. */
-const assistantFieldLabels: Record<string, string> = {
-  title: "課名／課號",
-  skills: "技能與學習成果",
-  objective: "課程目標",
-  weekly_progress: "每週進度",
-  prerequisite: "先修／加選備註",
-  materials: "教材",
-  history: "最近對話課程",
-};
-
 /**
  * A blocking prerequisite is a *reason* for `blocked_confirmed`, not a fifth
  * status, so it only replaces the wording — `EligibilityChip` still draws the
@@ -77,7 +66,7 @@ export function formatCourseSearchCount(value: number | null | undefined): strin
   return typeof value === "number" && Number.isFinite(value) ? String(value) : "—";
 }
 
-export function CourseCard({ scheduleActionOnly, course, alternatives, rank, searchPosition, reasons, alternativeReasons, weeklyPassages, cautions, matchedFields, recommendationCategory }: {
+export function CourseCard({ scheduleActionOnly, course, alternatives, rank, searchPosition, reasons, alternativeReasons, weeklyPassages, recommendationCategory }: {
   scheduleActionOnly?: boolean;
   course: CardCourse;
   alternatives?: CardCourse[];
@@ -86,8 +75,6 @@ export function CourseCard({ scheduleActionOnly, course, alternatives, rank, sea
   reasons?: string[];
   alternativeReasons?: Recommendation["alternativeReasons"];
   weeklyPassages?: ReadonlyMap<string, WeeklyPassage>;
-  cautions?: string[];
-  matchedFields?: string[];
   recommendationCategory?: Recommendation["category"];
 }) {
   // Context, not props: 25 cards used to mean 25 IndexedDB reads of each store
@@ -152,14 +139,13 @@ export function CourseCard({ scheduleActionOnly, course, alternatives, rank, sea
   const externalNote = selectedRecommendationCategory === "external_department" && eligibility.pending.find(
     rule => rule.kind === "manual_confirmation" && /外系|跨系|限本系/.test(rule.evidence),
   )?.evidence;
-  const eligibilityCautions = hasPrerequisiteBlock
+  const courseCautions = hasPrerequisiteBlock
     ? ["本課程設有先修條件，請確認你是否已修畢。"]
     : eligibility.status === "blocked_confirmed"
       ? ["目前可能不符合修課資格，請展開查看規定。"]
       : eligibility.status === "needs_confirmation"
         ? [externalNote ? `加選備註「${externalNote}」` : "修課資格尚未能確認，建議先查看課綱或選課系統。"]
         : [];
-  const courseCautions = [...new Set([...eligibilityCautions, ...(cautions ?? [])])];
   const favorite = favorites.some((item) => item.id === selectedCourse.course_id);
   const isCompleted = completed.some((item) => item.id === selectedCourse.course_id);
   const scheduled = Boolean(activePlan?.entries.some((item) => item.courseId === selectedCourse.course_id));
@@ -285,28 +271,23 @@ export function CourseCard({ scheduleActionOnly, course, alternatives, rank, sea
         {selectedCourse.course_tags?.length ? <div aria-label="官方課程標籤" className="official-course-tags">{selectedCourse.course_tags.map((tag) => <Chip key={tag.code} color="accent" variant="soft">{tag.label_zh}</Chip>)}</div> : null}
     </>
   );
-  const reasonsPanel = (
-    <>
-        {passage || selectedReasons?.length ? (
-          <div className="recommendation-reasons">
-            <strong>為什麼推薦這堂？</strong>
-            {passage && (
-              <div className="weekly-passage">
-                <div className="weekly-passage-heading">
-                  <span>第 {passage.weeks.join("、")} 週</span>
-                  與搜尋主題最接近的進度
-                </div>
-                <ExpandableText key={selectedCourse.course_id} value={passage.text} />
-              </div>
-            )}
-            {selectedReasons?.length ? (
-              <ul className="reasons">{selectedReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
-            ) : null}
+  const reasonsPanel = passage || selectedReasons?.length ? (
+    <div className="recommendation-reasons">
+      <strong>為什麼推薦這堂？</strong>
+      {passage && (
+        <div className="weekly-passage">
+          <div className="weekly-passage-heading">
+            <span>第 {passage.weeks.join("、")} 週</span>
+            與搜尋主題最接近的進度
           </div>
-        ) : null}
-        {matchedFields?.length ? <p className="matched-fields">參考課綱：{matchedFields.map((field) => assistantFieldLabels[field] ?? field).join("、")}</p> : null}
-    </>
-  );
+          <ExpandableText key={selectedCourse.course_id} value={passage.text} />
+        </div>
+      )}
+      {selectedReasons?.length ? (
+        <ul className="reasons">{selectedReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+      ) : null}
+    </div>
+  ) : null;
   const secondaryActions = (
     <>
         <Button className="min-h-11" isDisabled={!writable} isPending={pending === "completed"} onPress={() => void toggleCompleted()} variant="secondary">

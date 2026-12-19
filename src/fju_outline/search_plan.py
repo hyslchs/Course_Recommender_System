@@ -4,13 +4,15 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .rag import RagError, UsageLedger, clean_text
+from .ai_usage import UsageLedger, UsageLimitError
 
 logger = logging.getLogger(__name__)
+_ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
 SEARCH_PLAN_VERSION = "llm-search-plan-v1"
 SECTIONS = ["D0", "D1", "D2", "D3", "D4", "DN", "D5", "D6", "D7", "D8", "E0", "E1", "E2", "E3", "E4"]
 FilterField = Literal[
@@ -30,6 +32,19 @@ SCOPE_OPTIONS = {
         "undergraduate": "大學部", "master": "碩士班", "doctoral": "博士班",
     },
 }
+
+
+class SearchPlanError(Exception):
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+def _clean_text(value: str) -> str:
+    value = unicodedata.normalize("NFKC", value)
+    value = _ZERO_WIDTH.sub("", value)
+    return "".join(ch for ch in value if ch in "\n\t" or unicodedata.category(ch) not in {"Cc", "Cf"}).strip()
 
 
 class SearchCondition(BaseModel):
@@ -137,11 +152,14 @@ class SearchPlanService:
         self.inspect_sources = inspect_sources
 
     def parse(self, text: str) -> dict[str, Any]:
-        text = clean_text(text)
+        text = _clean_text(text)
         if not text:
-            raise RagError(422, "請輸入學習主題或篩選條件。")
+            raise SearchPlanError(422, "請輸入學習主題或篩選條件。")
         if self.ledger:
-            self.ledger.reserve_call(self.model)
+            try:
+                self.ledger.reserve_call(self.model)
+            except UsageLimitError as exc:
+                raise SearchPlanError(429, str(exc)) from exc
         schema = InspectedSearchPlan if self.inspect_sources else SearchPlan
         prompt = SYSTEM_PROMPT + (INSPECTION_PROMPT if self.inspect_sources else "")
         try:
@@ -165,16 +183,17 @@ class SearchPlanService:
         except Exception as exc:
             if self.ledger:
                 self.ledger.record_result(input_tokens=0, output_tokens=0, success=False)
-            if isinstance(exc, RagError):
+            if isinstance(exc, SearchPlanError):
                 raise
             logger.warning("search_plan_failed error_type=%s", type(exc).__name__)
-            raise RagError(502, "無法可靠判讀這次需求，請修改句子或稍後重試；尚未套用新的搜尋條件。") from exc
+            raise SearchPlanError(502, "無法可靠判讀這次需求，請修改句子或稍後重試；尚未套用新的搜尋條件。") from exc
 
     def _validate(self, plan: SearchPlan, text: str) -> None:
         plan.semanticQuery = plan.semanticQuery.strip()
         seen: set[tuple[str, str]] = set()
         for condition in plan.filters:
-            if not clean_text(condition.source) or clean_text(condition.source) not in text:
+            source = _clean_text(condition.source)
+            if not source or source not in text:
                 raise ValueError("Condition is not grounded in input")
             allowed = {item["value"] for item in self.options[condition.field]}
             if not set(condition.values) <= allowed:
@@ -197,15 +216,15 @@ class SearchPlanService:
             include = next((set(item.values) for item in plan.filters if item.field == field and item.operator == "include"), None)
             exclude = next((set(item.values) for item in plan.filters if item.field == field and item.operator == "exclude"), set())
             if include is not None and not include - exclude:
-                raise RagError(422, "同一條件同時被要求與排除，請先調整矛盾的需求。")
+                raise SearchPlanError(422, "同一條件同時被要求與排除，請先調整矛盾的需求。")
             if exclude and not {item["value"] for item in self.options[field]} - exclude:
-                raise RagError(422, "條件排除了全部可用選項，請調整需求。")
+                raise SearchPlanError(422, "條件排除了全部可用選項，請調整需求。")
         # Check a model's quoted evidence, never infer a new filter. A soft
         # request must not eliminate classes, even if the model omitted the
         # qualifier from the start of its quote.
         required = []
         for item in plan.filters:
-            source = clean_text(item.source)
+            source = _clean_text(item.source)
             prefix = text[:text.index(source)] if text.count(source) == 1 else ""
             soft = r"(?:最好|盡量|儘量|優先)"
             if (re.match(soft, source) or re.search(soft + r"\s*$", prefix)) and not re.search(
@@ -218,5 +237,5 @@ class SearchPlanService:
         plan.filters = required
         if not plan.semanticQuery and not plan.filters:
             if plan.unsupported:
-                raise RagError(422, "目前只有偏好或無法套用的條件，請加上想學的主題或必要條件。")
-            raise RagError(422, "尚未找到可搜尋的主題或條件，請簡化需求後重試。")
+                raise SearchPlanError(422, "目前只有偏好或無法套用的條件，請加上想學的主題或必要條件。")
+            raise SearchPlanError(422, "尚未找到可搜尋的主題或條件，請簡化需求後重試。")

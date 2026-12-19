@@ -707,8 +707,8 @@ def normalize_catalog_course_schema(
     """Backfill fields introduced after the first catalog artifact release.
 
     The catalog is also consumed by clients that may still have a legacy
-    artifact on disk.  Keeping this migration deterministic makes the API,
-    RAG service, and generated artifacts expose the same schema.
+    artifact on disk. Keeping this migration deterministic makes the API
+    and generated artifacts expose the same schema.
     """
 
     normalized = dict(course)

@@ -160,38 +160,6 @@ export interface Profile {
   updatedAt: string;
 }
 
-export interface AIHistoryTurn {
-  question: string;
-  recommended_course_ids: string[];
-}
-
-export interface AIAskContext {
-  division: string;
-  department: string;
-  department_identity?: string | null;
-  grade?: number | null;
-  study_level: StudyLevel;
-
-  preferred_weekdays: number[];
-  completed_course_ids: string[];
-  schedule_course_ids: string[];
-}
-
-export interface AIRecommendation {
-  course: Course;
-  reason: string;
-  cautions: string[];
-  matched_fields: string[];
-}
-
-export interface AIAnswer {
-  request_id: string;
-  answer: string;
-  recommendations: AIRecommendation[];
-  follow_up_suggestions: string[];
-  limitations: string[];
-}
-
 export interface CompletedCourse {
   courseId: string;
   courseName: string;

@@ -1,14 +1,12 @@
 import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { AI_ASSISTANT_VISIBLE } from "./navigation";
 import { EmptyState, LoadingSkeleton } from "@/components/ui";
 import { useLocalDataState, useProfile } from "@/hooks/localData";
 
 // Route-level code splitting: every page is its own chunk.
 const OnboardingPage = lazy(async () => ({ default: (await import("@/pages/onboarding/OnboardingPage")).OnboardingPage }));
 const RecommendPage = lazy(async () => ({ default: (await import("@/pages/recommend/RecommendPage")).RecommendPage }));
-const AssistantPage = lazy(async () => ({ default: (await import("@/pages/assistant/AssistantPage")).AssistantPage }));
 const ExplorePage = lazy(async () => ({ default: (await import("@/pages/explore/ExplorePage")).ExplorePage }));
 const SchedulePage = lazy(async () => ({ default: (await import("@/pages/schedule/SchedulePage")).SchedulePage }));
 const DataPage = lazy(async () => ({ default: (await import("@/pages/data/DataPage")).DataPage }));
@@ -40,7 +38,6 @@ export function AppRoutes() {
           <Route path="/" element={<Navigate to={profile ? "/recommend" : "/onboarding"} replace />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
           <Route path="/recommend" element={<RecommendPage />} />
-          <Route path="/assistant" element={AI_ASSISTANT_VISIBLE ? <AssistantPage /> : <Navigate to="/recommend" replace />} />
           <Route path="/explore" element={<ExplorePage />} />
           <Route path="/schedule" element={<SchedulePage />} />
           <Route path="/data" element={<DataPage />} />

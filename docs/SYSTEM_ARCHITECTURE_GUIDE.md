@@ -1,6 +1,6 @@
 # 系統架構導覽
 
-核對日期：2026-11-24。依目前工作目錄原始碼整理，包含尚未提交的變更；不代表線上正在執行的版本。這是靜態程式閱讀結果，沒有連線驗證正式環境或執行完整資料更新。
+本文依原始碼整理。各環境是否啟用搜尋判讀與使用分析，取決於該環境的設定。
 
 ## 1. 系統全貌：誰負責什麼
 
@@ -8,7 +8,7 @@
 flowchart TB
   U[學生] --> UI
   subgraph B[學生的瀏覽器]
-    UI[React 介面：推薦、探索、課表、AI 問答]
+    UI[React 介面：推薦、探索、課表]
     R[TypeScript 推薦引擎：篩選、搜尋、排序]
     DB[(IndexedDB：個人設定、課表、收藏與資料快取)]
     UI --> R
@@ -19,52 +19,47 @@ flowchart TB
     API[FastAPI：網頁、課程與查詢 API]
     MODEL[本機 EmbeddingGemma：文字轉數字向量]
     FILES[(預先建好的課程目錄與課程向量)]
-    AI[可選的 AI 問答服務]
-    LOG[(使用分析與 AI 用量：SQLite)]
+    AI[可選的搜尋需求判讀]
+    LOG[(使用分析與搜尋判讀用量：SQLite)]
     API --> MODEL
     FILES --> API
-    API --> AI
-    API --> LOG
+    API -.-> AI
+    API -.-> LOG
+    AI -->|檢查與記錄額度| LOG
   end
   UI <-->|讀課程、下載資料、取得查詢向量| API
   UI -.->|使用分析事件：啟用時| API
-  AI -.->|設定完成且使用問答時| O[OpenAI API]
+  AI -.->|送出搜尋文字與合法篩選選項| O[OpenAI API]
 ```
 
-瀏覽器不只顯示畫面，也執行主要推薦排序。伺服器提供網頁、課程資料，並把搜尋文字轉成可以比較相似度的數字向量。IndexedDB 是瀏覽器內的資料庫；SQLite 是伺服器上的檔案型資料庫，兩者用途不同。個人資料主要保存在瀏覽器，不代表所有操作資料都留在本機：搜尋主題會傳給後端，問答有獨立的外部服務路徑，使用分析也有後端接收端。
+瀏覽器負責篩選與排序，並用 IndexedDB 儲存學生設定、課表和收藏。伺服器提供課程資料，用本機的 EmbeddingGemma 模型把搜尋主題轉成可以比較相似度的數字向量。伺服器上的 SQLite 資料庫用於記錄搜尋判讀用量及已啟用的使用分析。
 
-實線表示主要關係，虛線表示條件式功能。AI 問答是否可用取決於設定與服務初始化；此圖沒有確認實際啟用狀態。一般推薦使用本機向量模型，不經過圖中的 OpenAI 問答路徑。
+虛線表示條件式功能。啟用搜尋判讀後，後端會將新的搜尋文字與篩選選項送給 OpenAI 的大型語言模型（LLM），把需求拆成學習主題和篩選條件。例如「想學 Python，不要早八」可拆成「Python」及「排除早八」。判讀服務會計次，用量紀錄不保存搜尋原文。未啟用時，系統把整句當成主題，時間等條件可手動設定。
 
-對照：`frontend/src/data/api.ts`、`frontend/src/data/db.ts`、`frontend/src/domain/recommendation.ts`、`src/fju_outline/web.py`、`src/fju_outline/rag.py`、`src/fju_outline/analytics.py`、`Dockerfile`、`compose.yaml`。
+對照：`frontend/src/data/api.ts`、`frontend/src/data/db.ts`、`frontend/src/domain/recommendation.ts`、`src/fju_outline/web.py`、`src/fju_outline/search_plan.py`、`src/fju_outline/analytics.py`、`Dockerfile`、`compose.yaml`。
 
 ## 2. 一次推薦搜尋：怎麼變成課程清單
 
 ```mermaid
 flowchart TB
-  Q[輸入想學的主題、確認篩選條件] --> P[整理搜尋文字：抽出主題並提示辨識到的條件片語]
-  P --> E[後端：主題轉查詢向量，可重用查詢快取]
-  P --> A[瀏覽器：取得課程摘要、課程向量與詞彙索引]
-  C[(記憶體或 IndexedDB 快取)] --> A
-  N[快取不足時向後端下載] --> A
-  E --> F[瀏覽器：排除已修、略過、資格明確不符、衝堂及不符篩選的課]
-  A --> F
-  D[(個人設定、已修課與目前課表)] --> F
-  F --> V[語意排序：比較數字向量的相似度]
-  F --> K[詞彙排序：BM25，並優先考量課名符合]
-  V --> R[RRF：合併兩份名次]
-  K --> R
-  R --> G[課程家族分組：相近開課合併、保留替代項目]
-  G --> M[MMR：兼顧相關性與多樣性，預設選最多 20 組]
-  M --> OUT[顯示課程、推薦理由與資格提示]
+  Q[輸入搜尋文字] --> P[啟用判讀時拆解需求，未啟用時保留整句]
+  P -->|有篩選條件| F[瀏覽器套用篩選條件與修課資格]
+  H[手動篩選、個人設定、課表] --> F
+  A[課程摘要] --> F
+  P -->|有學習主題| E[後端產生主題向量並比對逐週進度]
+  E --> V[瀏覽器比較課程相似度]
+  F -->|有主題| V
+  F -->|只有篩選條件| C[沿用課程目錄順序]
+  C --> G[合併同課班別]
+  V --> G
+  G --> OUT[顯示課程、推薦理由與資格提示]
 ```
 
-語意搜尋找「意思接近」的課；詞彙搜尋找「文字對得上」的課。RRF（倒數排名融合）把兩邊的名次合併；MMR（最大邊際相關性）避免推薦結果過度雷同。這些是計算規則，推薦理由也有程式組裝路徑，不需要生成式 AI 現場撰寫。
+有學習主題時，瀏覽器為符合條件的課程計算分數。整體課程相似度占 70%，最相關的單週進度相似度占 30%。沒有逐週資料時只看整體相似度。單純使用手動篩選時，可略過需求判讀和主題向量計算。
 
-重要差異：目前一般推薦實作先篩選候選課程，再合併排序；舊 README 的概念圖畫成先合併再篩選。資格不確定不一定排除，先修課程也有特別保留的邏輯，不可把推薦視為校方的選課資格保證。
+搜尋時請確認介面實際套用的條件。系統可能保留資格尚待確認的課程，最終選課資格以校方規定為準。
 
-這張圖對應目前 `RecommendPage` 的一般推薦入口。程式另有複合查詢解析與排序能力，後端開關預設關閉；不能只因為存在解析器，就認定一般推薦頁會自動完整套用自然語言中的所有限制。圖中的文字整理也不等於完整理解句意，篩選應以介面實際套用的條件為準。
-
-對照：`frontend/src/pages/recommend/RecommendPage.tsx`、`frontend/src/domain/subjectQuery.ts`、`frontend/src/data/queries.ts` 的 `useRecommendationSources`、`frontend/src/domain/recommendation.ts` 的 `rankSingleCourses`、`frontend/src/domain/search.ts`、`src/fju_outline/web.py` 的 `/api/v1/query-embedding`。
+對照：[搜尋判讀與額度設定](llm-search-plan.md)、`frontend/src/pages/recommend/RecommendPage.tsx`、`frontend/src/domain/searchPlan.ts`、`frontend/src/data/queries.ts` 的 `useRecommendationSources`、`frontend/src/domain/recommendation.ts` 的 `rankCoursesWithDiagnostics`、`src/fju_outline/web.py` 的 `/api/v1/search-plan` 與 `/api/v1/query-embedding`。
 
 ## 3. 資料更新：網站的課程從哪裡來
 

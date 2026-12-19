@@ -102,7 +102,6 @@ FORBIDDEN_KEYS: frozenset[str] = frozenset({
 })
 
 PAGES: frozenset[str] = frozenset({
-    "assistant",
     "course_search",
     "data_management",
     "not_found",
@@ -195,7 +194,6 @@ CONFLICT_ACTIONS: frozenset[str] = frozenset({
 #: `analytics_events` is deliberately absent — instrumenting the analytics POST
 #: would make every flush generate another event to flush.
 API_ENDPOINTS: frozenset[str] = frozenset({
-    "ai_ask",
     "catalog_data",
     "catalog_summary",
     "catalog_manifest",
@@ -219,7 +217,6 @@ API_ENDPOINTS: frozenset[str] = frozenset({
 
 ERROR_COMPONENTS: frozenset[str] = frozenset({
     "app_shell",
-    "assistant",
     "catalog",
     "course_search",
     "data_management",

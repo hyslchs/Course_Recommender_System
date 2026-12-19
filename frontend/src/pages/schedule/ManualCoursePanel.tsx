@@ -91,8 +91,8 @@ export function ManualCoursePanel({ catalog, plan, onAdded }: { catalog: Course[
     await saveEntry(entry, selectedCourse.name_zh);
   };
   // T41b: the bare legacy `.card` is gone from here. It collided by NAME with
-  // HeroUI's `.card`, which is why /data and /assistant needed a page-scoped
-  // `revert-layer` patch to get their real Card box back. `.schedule-add-card`
+  // HeroUI's `.card`, which is why /data needed a page-scoped
+  // `revert-layer` patch to get its real Card box back. `.schedule-add-card`
   // carries the identical legacy box now, and nothing else claims the name.
   return <section className="schedule-add-card">
     <p>可搜尋學校分發的課程，加入前會檢查衝堂。</p>

@@ -29,6 +29,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .ai_usage import UsageLedger
 from .analytics import (
     MAX_EVENTS_PER_BATCH,
     PHASE_ONE_V3_EVENTS,
@@ -53,9 +54,8 @@ from .artifacts import (
     validate_artifacts,
 )
 from .query_routes import ANALYSIS_VERSION
+from .search_plan import SEARCH_PLAN_VERSION, SearchPlanError, SearchPlanRequest, SearchPlanService, search_filter_options
 from .weekly import WeeklyIndex
-from .rag import AIAskRequest, CourseRagService, RagError, UsageLedger
-from .search_plan import SEARCH_PLAN_VERSION, SearchPlanRequest, SearchPlanService, search_filter_options
 
 try:
     from dotenv import load_dotenv
@@ -689,9 +689,9 @@ def _openai_api_key_configured() -> bool:
     return bool(os.environ.get("OPENAI_API_KEY", "").strip())
 
 
-def _ai_feature_configured(flag: str) -> bool:
-    # Preserve existing installations without flags. An explicit invalid value fails closed.
-    return _openai_api_key_configured() and os.environ.get(flag, "1").strip().lower() in {
+def _search_plan_configured() -> bool:
+    # Preserve existing installations without a flag. Invalid values fail closed.
+    return _openai_api_key_configured() and os.environ.get("FJU_SEARCH_PLAN_ENABLED", "1").strip().lower() in {
         "1", "true", "yes", "on",
     }
 
@@ -746,7 +746,6 @@ def create_app(
     *,
     store: ArtifactStore | None = None,
     query_encoder: QueryEncoder | Any | None = None,
-    rag_service: CourseRagService | Any | None = None,
     search_plan_service: SearchPlanService | Any | None = None,
     analytics_store: AnalyticsStore | None = None,
     load_runtime: bool = True,
@@ -784,8 +783,6 @@ def create_app(
             except Exception as exc:  # noqa: BLE001
                 logger.error("security_event=artifact_integrity_failure error_type=%s", type(exc).__name__)
                 app.state.runtime_error = "Runtime unavailable"
-        if app.state.store is not None and app.state.rag_service is None and assistant_configured:
-            app.state.rag_service = _build_rag_service(app.state.store.catalog)
         if app.state.store is not None and app.state.search_plan_service is None and search_configured:
             app.state.search_plan_service = _build_search_plan_service(app.state.store.facets())
         yield
@@ -801,15 +798,13 @@ def create_app(
     )
     application.state.store = store
     application.state.query_encoder = query_encoder
-    assistant_configured = _ai_feature_configured("FJU_AI_ASSISTANT_ENABLED")
-    search_configured = _ai_feature_configured("FJU_SEARCH_PLAN_ENABLED")
-    application.state.rag_service = rag_service if assistant_configured else None
+    search_configured = _search_plan_configured()
     application.state.search_plan_service = search_plan_service if search_configured else None
 
     application.state.analytics_store = analytics_store
     application.state.runtime_error = None
     application.state.rate_limiter = RateLimiter()
-    application.state.ai_rate_limiter = RateLimiter(
+    application.state.search_plan_rate_limiter = RateLimiter(
         requests=max(1, _env_int("FJU_AI_REQUESTS_PER_MINUTE", 10, minimum=1, maximum=1000))
     )
     # A batch carries up to 40 events, so 60 batches/minute is ~2400 events per
@@ -892,9 +887,6 @@ def register_routes(application: FastAPI) -> None:
     def search_available() -> bool:
         return application.state.search_plan_service is not None and _openai_api_key_configured()
 
-    def assistant_available() -> bool:
-        return application.state.rag_service is not None and _openai_api_key_configured()
-
     @application.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "alive"}
@@ -913,7 +905,6 @@ def register_routes(application: FastAPI) -> None:
             "query_planner_mode": "llm" if search_available() else "disabled",
             "weekly_scores_enabled": request.app.state.store.weekly is not None,
             "compound_query_enabled": _compound_enabled(),
-            "ai_assistant_enabled": assistant_available(),
         }
 
     @application.get("/api/v1/catalog/manifest")
@@ -1110,9 +1101,6 @@ def register_routes(application: FastAPI) -> None:
             "analytics_instrumentation_v3": (
                 application.state.analytics_store is not None and _analytics_instrumentation_v3_enabled()
             ),
-            "ai_assistant_enabled": assistant_available(),
-            "ai_model": os.environ.get("FJU_AI_MODEL", "gpt-5.6-luna"),
-            "ai_max_question_chars": _ai_max_question_chars(),
         }
 
     # ----------------------------------------------------------------- #
@@ -1223,26 +1211,14 @@ def register_routes(application: FastAPI) -> None:
 
     @application.post("/api/v1/search-plan")
     def search_plan(payload: SearchPlanRequest, request: Request) -> Response:
-        if not _allow_rate_limit(request, request.app.state.ai_rate_limiter, "search_plan"):
+        if not _allow_rate_limit(request, request.app.state.search_plan_rate_limiter, "search_plan"):
             raise HTTPException(status_code=429, detail="搜尋需求判讀過於頻繁，請稍後再試。")
         service = request.app.state.search_plan_service
         if not search_available():
             raise HTTPException(status_code=503, detail="自動搜尋判讀目前無法使用，請先到「探索課程」使用手動篩選。")
         try:
             return JSONResponse(service.parse(payload.text), headers={"Cache-Control": "no-store"})
-        except RagError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
-    @application.post("/api/v1/ai/ask")
-    def ai_ask(payload: AIAskRequest, request: Request) -> dict[str, Any]:
-        if not _allow_rate_limit(request, request.app.state.ai_rate_limiter, "ai_ask"):
-            raise HTTPException(status_code=429, detail="AI 詢問過於頻繁，請稍後再試。")
-        if not assistant_available():
-            raise HTTPException(status_code=503, detail="AI 課程助理目前未啟用。")
-        service = request.app.state.rag_service
-        try:
-            return service.ask(payload)
-        except RagError as exc:
+        except SearchPlanError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
     @application.get("/api/v1/query-routes/index")
@@ -1494,37 +1470,6 @@ def _build_ai_usage_ledger() -> UsageLedger:
     )
 
 
-def _build_rag_service(catalog: list[dict[str, Any]]) -> CourseRagService | None:
-    client = _build_ai_client()
-    if client is None:
-        return None
-
-    moderator = None
-    if os.environ.get("FJU_AI_MODERATION_ENABLED", "1").strip().lower() in {"1", "true", "yes", "on"}:
-        def moderate(text: str) -> bool:
-            try:
-                result = client.moderations.create(model="omni-moderation-latest", input=text)
-                results = getattr(result, "results", None) or []
-                return bool(results and getattr(results[0], "flagged", False))
-            except Exception as exc:  # noqa: BLE001
-                # Course RAG has no tools or privileged actions; keep availability if moderation is unavailable.
-                logger.warning("security_event=ai_moderation_unavailable error_type=%s", type(exc).__name__)
-                return False
-
-        moderator = moderate
-
-    ledger = _build_ai_usage_ledger()
-    return CourseRagService(
-        catalog,
-        client=client,
-        model=os.environ.get("FJU_AI_MODEL", "gpt-5.6-luna"),
-        reasoning_effort=os.environ.get("FJU_AI_REASONING_EFFORT", "none"),
-        max_output_tokens=_env_int("FJU_AI_MAX_OUTPUT_TOKENS", 1000, minimum=100, maximum=1000),
-        ledger=ledger,
-        moderator=moderator,
-    )
-
-
 def _env_int(name: str, default: int, *, minimum: int, maximum: int) -> int:
     try:
         value = int(os.environ.get(name, str(default)))
@@ -1596,10 +1541,6 @@ def _department_catalog_from_courses(
         "divisions": divisions,
         "departments": flattened,
     }
-
-
-def _ai_max_question_chars() -> int:
-    return _env_int("FJU_AI_MAX_QUESTION_CHARS", 500, minimum=1, maximum=500)
 
 
 def _options(values) -> list[dict[str, str]]:

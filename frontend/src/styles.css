@@ -137,17 +137,9 @@
    `*.Separator` (unused). This is the only one that was actually rendering. */
 @import "@heroui/styles/components/scroll-shadow.css" layer(components);
 /* === T35 schedule workspace imports — end ================================== */
-/* === T36 data + assistant — begin (imports) ================================
-   `@import` is only legal before other rules, so the T36 block is split: the
-   three newly adopted component stylesheets live here with T30/T31/T32's, and
-   T36's actual rules are appended at the very bottom of this file behind the
-   same fence markers. Duplicate @import of an already-listed URL is a no-op in
-   Tailwind's resolver, so overlapping with a sibling page migration is safe.
-   meter -> storage usage; textarea -> the two composers; checkbox -> the
-   "想繼續深入" row toggle and the import-overwrite opt-in. */
+/* T36 data page controls. */
 @import "@heroui/styles/components/meter.css" layer(components);
 @import "@heroui/styles/components/checkbox.css" layer(components);
-/* === T36 data + assistant — end (imports) ================================== */
 
 @import "./theme/fju.css" layer(theme);
 @import "./theme/typography.css" layer(theme);
@@ -245,7 +237,7 @@
   --font-mono: ui-monospace, "SFMono-Regular", "Menlo", "Consolas", monospace;
 }
 
-*{box-sizing:border-box}body{margin:0;min-width:320px}button,input,select,textarea{font:inherit}button:disabled{opacity:.5;cursor:not-allowed}a{color:inherit}.app-shell{min-height:100vh;display:flex;flex-direction:column}.topbar{height:72px;padding:0 clamp(1rem,5vw,4.5rem);display:flex;align-items:center;gap:2rem;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}.brand{display:flex;gap:.7rem;align-items:center;text-decoration:none}.brand span{display:grid;place-items:center;background:var(--green);color:#fff;border-radius:8px;width:38px;height:38px;font-size:.75rem;letter-spacing:.08em}.brand strong{font-size:1.1rem;white-space:nowrap}.topbar nav{display:flex;gap:.35rem;flex:1}.topbar nav a,.profile-link{padding:.65rem .8rem;text-decoration:none;color:var(--muted);border-radius:9px}.topbar nav a.active{background:#edf3ee;color:var(--green);font-weight:700}.profile-link{border:1px solid var(--line);color:var(--green)}main{flex:1}.page,.narrow-page{max-width:1200px;margin:0 auto;padding:3rem clamp(1rem,4vw,3rem) 5rem}.narrow-page{max-width:850px}.eyebrow{text-transform:uppercase;letter-spacing:.13em;font-size:.78rem;font-weight:800;color:#54715f}.lead{font-size:1.1rem;color:var(--muted);line-height:1.7}h1{font-size:clamp(2rem,4vw,3.4rem);line-height:1.08;margin:.5rem 0 1rem;letter-spacing:-.04em}h2{margin:.2rem 0 .5rem}textarea{resize:vertical;line-height:1.6}.check{flex-direction:row!important;align-items:center!important}.check input{width:auto}.primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:700}.hero{background:var(--green);color:#fff;border-radius:24px;padding:clamp(2rem,5vw,4rem);display:flex;align-items:flex-end;justify-content:space-between;gap:2rem}.hero p{color:#dbe7df;max-width:620px}.hero .eyebrow{color:var(--lime)}.privacy-pill{white-space:nowrap;border:1px solid #ffffff44;border-radius:999px;padding:.65rem 1rem;color:var(--lime)}.course-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.course-card{border:1px solid var(--line);border-radius:16px;padding:1.35rem;display:flex;flex-direction:column;gap:.65rem;min-width:0}.course-card h2{font-size:1.35rem}.course-top{display:flex;align-items:center;gap:.5rem}.rank{font-weight:900;font-size:1.1rem;color:var(--green)}.heart{margin-left:auto;border:0;padding:.25rem;background:none;color:#bec6c0;font-size:1.35rem}.heart.active{color:#c94b58}.meta{display:flex;gap:.45rem;flex-wrap:wrap}.meta span{font-size:.78rem;border:1px solid var(--line);padding:.28rem .48rem;border-radius:6px}.muted,.meeting{color:var(--muted);margin:0}.meeting{font-size:.9rem}.reasons{margin:.25rem 0;padding-left:1.2rem;color:#345c45}.reasons li{margin:.3rem 0}.course-card details{border-top:1px solid var(--line);padding-top:.7rem}.course-card summary{cursor:pointer;font-weight:700;color:var(--green)}.details{line-height:1.65}.details p{white-space:pre-line}.evidence{display:flex;flex-direction:column;background:#fff8df;border-left:3px solid #e1bd44;padding:.7rem;margin:.6rem 0}.evidence q{color:#68591f}.card-actions{display:flex;gap:.45rem;margin-top:auto;flex-wrap:wrap}.quiet{border:0;color:var(--muted)}.empty-panel,.empty-state{padding:4rem 2rem;text-align:center}.feature-grid{display:flex;justify-content:center;gap:1rem;flex-wrap:wrap}.feature-grid span{background:#fff;border:1px solid var(--line);padding:1rem;border-radius:12px}.page-heading{display:flex;justify-content:space-between;align-items:end;margin-bottom:1.5rem}.schedule-summary{display:flex;gap:2rem;background:#fff;border-radius:14px;padding:1rem 1.3rem;margin:1rem 0}.timetable{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:14px}.timetable table{width:100%;border-collapse:collapse;min-width:760px}.timetable th,.timetable td{border:1px solid var(--line);padding:.5rem;vertical-align:top;min-width:125px}.class-block{background:#dcecdf;border-left:3px solid var(--green);border-radius:6px;padding:.45rem;font-size:.85rem;margin:.2rem 0}.class-block small{display:block;color:var(--muted)}.schedule-list{margin-top:1rem}.schedule-list>div{display:flex;align-items:center;gap:.6rem;background:#fff;border-bottom:1px solid var(--line);padding:.8rem 1rem}.schedule-list span{display:flex;flex-direction:column;flex:1}.schedule-list small{color:var(--muted)}.button-link{display:inline-block;text-decoration:none;padding:.75rem 1rem;border-radius:10px}footer{text-align:center;padding:1.3rem;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line)}@media(max-width:800px){.topbar{height:auto;padding:.7rem 1rem;flex-wrap:wrap;gap:.5rem}.topbar nav{order:3;overflow:auto;width:100%}.topbar nav a{white-space:nowrap}.profile-link{margin-left:auto}.course-grid{grid-template-columns:1fr}.hero{border-radius:0;margin:-3rem -1rem 0}.page-heading{align-items:start}.schedule-summary{gap:.7rem;flex-wrap:wrap}}
+*{box-sizing:border-box}body{margin:0;min-width:320px}button,input,select,textarea{font:inherit}button:disabled{opacity:.5;cursor:not-allowed}a{color:inherit}.app-shell{min-height:100vh;display:flex;flex-direction:column}.topbar{height:72px;padding:0 clamp(1rem,5vw,4.5rem);display:flex;align-items:center;gap:2rem;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}.brand{display:flex;gap:.7rem;align-items:center;text-decoration:none}.brand span{display:grid;place-items:center;background:var(--green);color:#fff;border-radius:8px;width:38px;height:38px;font-size:.75rem;letter-spacing:.08em}.brand strong{font-size:1.1rem;white-space:nowrap}.topbar nav{display:flex;gap:.35rem;flex:1}.topbar nav a,.profile-link{padding:.65rem .8rem;text-decoration:none;color:var(--muted);border-radius:9px}.topbar nav a.active{background:#edf3ee;color:var(--green);font-weight:700}.profile-link{border:1px solid var(--line);color:var(--green)}main{flex:1}.page,.narrow-page{max-width:1200px;margin:0 auto;padding:3rem clamp(1rem,4vw,3rem) 5rem}.narrow-page{max-width:850px}.eyebrow{text-transform:uppercase;letter-spacing:.13em;font-size:.78rem;font-weight:800;color:#54715f}.lead{font-size:1.1rem;color:var(--muted);line-height:1.7}h1{font-size:clamp(2rem,4vw,3.4rem);line-height:1.08;margin:.5rem 0 1rem;letter-spacing:-.04em}h2{margin:.2rem 0 .5rem}textarea{resize:vertical;line-height:1.6}.check{flex-direction:row!important;align-items:center!important}.check input{width:auto}.primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:700}.course-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.course-card{border:1px solid var(--line);border-radius:16px;padding:1.35rem;display:flex;flex-direction:column;gap:.65rem;min-width:0}.course-card h2{font-size:1.35rem}.course-top{display:flex;align-items:center;gap:.5rem}.rank{font-weight:900;font-size:1.1rem;color:var(--green)}.heart{margin-left:auto;border:0;padding:.25rem;background:none;color:#bec6c0;font-size:1.35rem}.heart.active{color:#c94b58}.meta{display:flex;gap:.45rem;flex-wrap:wrap}.meta span{font-size:.78rem;border:1px solid var(--line);padding:.28rem .48rem;border-radius:6px}.muted,.meeting{color:var(--muted);margin:0}.meeting{font-size:.9rem}.reasons{margin:.25rem 0;padding-left:1.2rem;color:#345c45}.reasons li{margin:.3rem 0}.course-card details{border-top:1px solid var(--line);padding-top:.7rem}.course-card summary{cursor:pointer;font-weight:700;color:var(--green)}.details{line-height:1.65}.details p{white-space:pre-line}.evidence{display:flex;flex-direction:column;background:#fff8df;border-left:3px solid #e1bd44;padding:.7rem;margin:.6rem 0}.evidence q{color:#68591f}.card-actions{display:flex;gap:.45rem;margin-top:auto;flex-wrap:wrap}.quiet{border:0;color:var(--muted)}.empty-panel,.empty-state{padding:4rem 2rem;text-align:center}.feature-grid{display:flex;justify-content:center;gap:1rem;flex-wrap:wrap}.feature-grid span{background:#fff;border:1px solid var(--line);padding:1rem;border-radius:12px}.page-heading{display:flex;justify-content:space-between;align-items:end;margin-bottom:1.5rem}.schedule-summary{display:flex;gap:2rem;background:#fff;border-radius:14px;padding:1rem 1.3rem;margin:1rem 0}.timetable{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:14px}.timetable table{width:100%;border-collapse:collapse;min-width:760px}.timetable th,.timetable td{border:1px solid var(--line);padding:.5rem;vertical-align:top;min-width:125px}.class-block{background:#dcecdf;border-left:3px solid var(--green);border-radius:6px;padding:.45rem;font-size:.85rem;margin:.2rem 0}.class-block small{display:block;color:var(--muted)}.schedule-list{margin-top:1rem}.schedule-list>div{display:flex;align-items:center;gap:.6rem;background:#fff;border-bottom:1px solid var(--line);padding:.8rem 1rem}.schedule-list span{display:flex;flex-direction:column;flex:1}.schedule-list small{color:var(--muted)}.button-link{display:inline-block;text-decoration:none;padding:.75rem 1rem;border-radius:10px}footer{text-align:center;padding:1.3rem;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line)}@media(max-width:800px){.topbar{height:auto;padding:.7rem 1rem;flex-wrap:wrap;gap:.5rem}.topbar nav{order:3;overflow:auto;width:100%}.topbar nav a{white-space:nowrap}.profile-link{margin-left:auto}.course-grid{grid-template-columns:1fr}.page-heading{align-items:start}.schedule-summary{gap:.7rem;flex-wrap:wrap}}
 /* Recommendation hierarchy.
    T41b deleted the `.category-tag*` and `.status*` families: T31 replaced both
    with `CategoryChip` / `EligibilityChip`, and the last consumer outside a
@@ -258,40 +250,9 @@
 .course-top{flex-wrap:wrap}
 .search-execution-summary{display:flex;gap:.75rem;flex-wrap:wrap;margin:1rem 0}.search-execution-summary>span{display:flex;flex-direction:column;gap:.18rem;min-width:220px;padding:.75rem 1rem;border:1px solid var(--line);border-radius:12px;background:#fff}.search-execution-summary strong{font-size:.78rem;color:var(--muted)}
 @media(max-width:800px){.search-execution-summary>span{min-width:0;flex:1 1 100%}}
-.assistant-page{max-width:1200px}
-.assistant-hero{margin-bottom:1rem}
-.assistant-consent{max-width:760px;margin:1rem auto;line-height:1.7}
-.assistant-composer{max-width:960px;margin:-1.8rem auto 1.2rem;position:relative;display:grid;gap:.6rem;box-shadow:0 14px 45px #173b2625}
-.assistant-composer textarea{min-height:100px;resize:vertical}
-.assistant-input-meta{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:.86rem}
-.assistant-examples,.assistant-followups{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
-.assistant-examples .button,.assistant-followups .button{border-radius:999px;font-size:.86rem}
-.assistant-thinking{display:flex;align-items:center;gap:.7rem;max-width:960px;margin:1rem auto;padding:.9rem 1.1rem;border:1px solid #d7e3d6;border-radius:14px;background:#f8fbf7;color:var(--green)}
-.assistant-thinking>span:last-child{color:var(--muted);font-size:.9rem}
-.thinking-dots{display:inline-flex;gap:.25rem}
-.thinking-dots i{width:.45rem;height:.45rem;border-radius:50%;background:var(--green);animation:assistant-pulse 1.1s infinite ease-in-out}
-.thinking-dots i:nth-child(2){animation-delay:.15s}.thinking-dots i:nth-child(3){animation-delay:.3s}
-@keyframes assistant-pulse{0%,80%,100%{transform:scale(.65);opacity:.45}40%{transform:scale(1);opacity:1}}
-.assistant-error{max-width:960px;margin:1rem auto;display:flex;align-items:center;gap:.7rem;justify-content:space-between}
-.assistant-toolbar{max-width:960px;margin:1rem auto;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:.85rem;gap:.75rem}
-.assistant-toolbar>div{display:flex;gap:.45rem}
-.assistant-thread{max-width:960px;margin:0 auto;display:grid;gap:1.2rem}
-.assistant-turn{display:grid;gap:.65rem}
-.assistant-user-message{display:flex;gap:.65rem;align-items:flex-start;justify-content:flex-end}
-.assistant-user-message span{order:2;border-radius:999px;background:#dcecdf;color:var(--green);padding:.25rem .55rem;font-weight:800;font-size:.8rem}
-.assistant-user-message p{margin:0;max-width:80%;padding:.75rem 1rem;border-radius:14px 14px 2px 14px;background:#e8f0e8;white-space:pre-wrap}
-.assistant-answer{display:grid;gap:.7rem}
-.assistant-answer-label{font-size:.78rem;font-weight:800;letter-spacing:.08em;color:#54715f;text-transform:uppercase}
-.assistant-summary{margin:0;line-height:1.75;white-space:pre-wrap}
-.matched-fields{margin:0;color:var(--muted);font-size:.82rem}
-.assistant-answer h2{margin-top:.35rem}
-.assistant-limitations{border-top:1px solid var(--line);padding-top:.55rem;color:var(--muted);font-size:.86rem}
-.assistant-limitations p{margin:.2rem 0}
 .cautions{border-left:3px solid #dfba47;background:#fff9e6;padding:.6rem .75rem;color:#69551d;font-size:.87rem}
 .cautions strong{display:block;margin-bottom:.25rem}
 .cautions ul{margin:0;padding-left:1.1rem}
-@media (prefers-reduced-motion: reduce){.thinking-dots i{animation:none;opacity:.75}}
-@media(max-width:800px){.assistant-composer{margin:1rem 0}.assistant-toolbar{align-items:flex-start;flex-direction:column}.assistant-error{align-items:flex-start;flex-direction:column}.assistant-thinking{align-items:flex-start;flex-wrap:wrap}.assistant-thinking>span:last-child{width:100%}.assistant-user-message p{max-width:90%}}
 .schedule-add-card{margin-bottom:1rem;position:relative;display:flex;flex-direction:column;gap:.75rem;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:1.4rem;box-shadow:0 10px 35px #183d2610}.schedule-add-card>p{color:var(--muted);margin:.35rem 0 1rem}.schedule-add-grid{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:.8rem 0}.schedule-add-grid label{display:flex;flex-direction:column;gap:.4rem;font-weight:700}.fixed-schedule-entry{background:#f8f6e7!important;border-left:3px solid #b88b22}.fixed-schedule-entry>span:last-child{color:#8a691f;font-size:.85rem;font-weight:700;white-space:nowrap}@media(max-width:800px){.schedule-add-grid{grid-template-columns:1fr}}
 .schedule-plan-actions{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:12px;padding:.75rem 1rem;margin-bottom:1rem}.schedule-plan-actions strong{margin-right:auto}.schedule-plan-delete-hint{color:var(--muted);font-size:.85rem}.schedule-view-toolbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:.8rem 0;padding:.8rem 1rem;border:1px solid var(--line);border-radius:12px;background:#fff}.schedule-view-toolbar>div:first-child{display:flex;flex-direction:column;gap:.2rem}.schedule-view-toolbar span{color:var(--muted);font-size:.85rem}.segmented-control{display:flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:#f3f6f2}.schedule-hidden-notice{display:flex;align-items:center;gap:.75rem}.schedule-hidden-notice button{margin-left:auto}.mobile-day-picker,.mobile-schedule-list{display:none}.schedule-grid{position:relative;display:grid;min-width:max-content;background:#fff}.schedule-corner,.schedule-day-header,.schedule-section-label{display:grid;place-items:center;background:#f7f9f6;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font-weight:800;z-index:3}.schedule-corner{position:sticky;left:0;top:0;z-index:6}.schedule-day-header{position:sticky;top:0;z-index:5}.schedule-section-label{position:sticky;left:0;z-index:4}.schedule-section-label.extended{background:#fff9e9;color:#7c6220}.schedule-cell{border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}.schedule-grid .class-block{position:relative;z-index:2;align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:.18rem;overflow:hidden;margin-top:3px;margin-bottom:3px;padding:.5rem .48rem;border:1px solid #bfd6c4;border-left:4px solid var(--green);border-radius:8px;background:#dcecdf;text-align:left;color:var(--ink);box-shadow:0 2px 7px #173b2618}.schedule-grid .class-block:hover,.schedule-grid .class-block:focus-visible{z-index:7;outline:3px solid #7eaa8d;outline-offset:1px}.schedule-grid .class-block strong{line-height:1.3}.schedule-grid .class-block small{display:block;color:#4f6357;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}.schedule-grid .class-block.fixed{background:#fff5ce;border-color:#d3b96b;border-left-color:#9b7420}.schedule-grid .class-block.conflict,.mobile-schedule-block.conflict{border-color:#b63a3a;border-left-color:#b63a3a;background:repeating-linear-gradient(135deg,#feeaea,#feeaea 8px,#fff5f5 8px,#fff5f5 16px)}.class-block-tags{display:flex;gap:.25rem;flex-wrap:wrap;margin-top:auto}.class-block-tags em,.manual-time-tag{font-style:normal;font-size:.7rem;font-weight:800;border-radius:999px;background:#fff8;padding:.15rem .35rem}.class-block-tags .conflict-tag{background:#a93232;color:#fff}.manual-time-tag{margin-left:.45rem;background:#e8e1f5;color:#59487b}.unplaced-courses{margin:1rem 0;padding:1rem;border:1px dashed #c09634;border-radius:14px;background:#fffaf0}.unplaced-courses h2,.unplaced-courses p{margin:.15rem 0}.unplaced-courses>button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:1rem;margin-top:.65rem;text-align:left}.schedule-detail-meta{display:grid;grid-template-columns:1fr 1fr;gap:.55rem;margin:1rem 0}.schedule-detail-meta span{display:flex;flex-direction:column;gap:.15rem;padding:.65rem;border-radius:9px;background:#f3f6f2}.schedule-dialog section{border-top:1px solid var(--line);padding-top:.8rem;margin-top:.8rem}.schedule-objective{white-space:pre-line;line-height:1.7}.schedule-outline-link{width:100%;margin-top:1rem;text-align:center}.mobile-schedule-block{width:100%;display:flex;align-items:center;justify-content:space-between;gap:.7rem;text-align:left;border-left:4px solid var(--green);background:#eef6ef}.mobile-schedule-block>span:first-child{display:flex;flex-direction:column}.mobile-schedule-block small{color:var(--muted)}
 @media(max-width:800px){.schedule-plan-actions{align-items:flex-start}.schedule-view-toolbar{align-items:stretch;flex-direction:column}.segmented-control{overflow:auto}.segmented-control button{white-space:nowrap;flex:1}.mobile-day-picker{display:block;margin:.75rem 0}.mobile-day-picker label{display:flex;align-items:center;gap:.7rem;font-weight:800}.mobile-day-picker select{width:auto;flex:1}.schedule-grid{display:none}.mobile-schedule-list{display:grid;gap:.55rem;padding:.75rem}.timetable{overflow:visible}.schedule-summary{display:grid;grid-template-columns:1fr 1fr}.unplaced-courses>button{align-items:flex-start;flex-direction:column}.schedule-list>div{align-items:flex-start;flex-wrap:wrap}.schedule-list>div>span{width:100%}.schedule-detail-meta{grid-template-columns:1fr}.schedule-view-toolbar span{display:block}}
@@ -303,7 +264,7 @@
    column HeroUI's own `.card` was handing `ManualCoursePanel` by accident (the
    name collision cut both ways: the legacy section was picking up
    `flex flex-col gap-3 relative` from `components/card.css` while the real
-   HeroUI Cards on /recommend, /data and /assistant were picking up the legacy
+   HeroUI Cards on /recommend and /data were picking up the legacy
    `padding:1.4rem` + radius + drop shadow). Copied verbatim so the panel
    renders pixel-identically; verified by an A/B against the pre-change build. */
 
@@ -343,7 +304,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .completed-row{align-items:center}.completed-name{overflow-wrap:anywhere}.completed-actions{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 .class-block strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .class-block small{min-width:0}
-.class-block svg,.schedule-conflict-summary svg,.schedule-list button svg,.assistant-limitations svg{vertical-align:-.15em;margin-right:.25rem}
+.class-block svg,.schedule-conflict-summary svg,.schedule-list button svg{vertical-align:-.15em;margin-right:.25rem}
 .heart{color:#6f7a73}.heart.active{color:#b52f47}
 .topbar{scroll-margin-top:72px}
 .profile-full,.profile-compact{max-width:260px;overflow-wrap:anywhere;text-align:center}
@@ -363,7 +324,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .desktop-nav,.desktop-profile{display:none!important}
   .menu-button{display:inline-grid;margin-left:auto}
   .page,.narrow-page{padding:2rem 1rem 4rem}
-  .hero{margin:-2rem -1rem 0}
   .course-grid,.schedule-detail-meta{grid-template-columns:1fr}
   .schedule-view-toolbar{align-items:stretch}
 }
@@ -527,7 +487,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .course-card .card__title{font-size:1.35rem;line-height:1.4;font-weight:600;color:inherit}
 .course-card .card__header{display:flex;flex-direction:column;gap:.35rem}
 .course-card .card__content{display:flex;flex-direction:column;gap:.65rem;min-width:0}
-.course-card .matched-fields,.course-card .recommendation-reasons,.course-card .meeting{font-size:.9375rem}
+.course-card .recommendation-reasons,.course-card .meeting{font-size:.9375rem}
 
 /* §4.4-5: CJK wraps freely, English course names are not sliced mid-word. The
    legacy sheet says `overflow-wrap:anywhere` for these, which breaks "Machine
@@ -816,7 +776,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
    — `.tabs__panel` holds the timetable and must stay. */
 @media print{[data-page="schedule"] .tabs__list-container{display:none!important}}
 /* === T35 schedule workspace — end ========================================= */
-/* === T36 data + assistant — begin ==========================================
+/* === T36 data — begin ==========================================
    The legacy sheet above is UNLAYERED, so it beats HeroUI's `components` layer
    on every property it names, no matter how specific the layered selector is.
    The repair below reverts BY LAYER rather than to hard-coded values, so the
@@ -826,7 +786,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
    `.card{...}` box that HeroUI's own `.card` kept losing to. Both halves of the
    collision are gone: `ManualCoursePanel` — the only consumer of the bare
    legacy class — now carries `.schedule-add-card` alone, and the legacy
-   `.card{...}` rule is deleted, so `/data` and `/assistant` get HeroUI's Card
+   `.card{...}` rule is deleted, so `/data` gets HeroUI's Card
    from HeroUI with nothing to revert. The `color` half is unnecessary too: the
    unlayered `:root{color:#18221d}` it was compensating for died in T41a, and
    text now inherits `html{color:var(--foreground)}` from `@layer base`. */
@@ -850,9 +810,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .search-field__group{min-height:2.75rem}
 
 /* §4.4-4: no content text below 15px. HeroUI's `.card__description` is 14px. */
-[data-page="data"] .card__description,[data-page="assistant"] .card__description{font-size:.9375rem;color:var(--muted)}
-[data-page="data"] .card__title,[data-page="assistant"] .card__title{font-size:1.25rem;line-height:1.45;font-weight:600;color:inherit}
-[data-page="data"] .card,[data-page="assistant"] .card{gap:.8rem}
+[data-page="data"] .card__description{font-size:.9375rem;color:var(--muted)}
+[data-page="data"] .card__title{font-size:1.25rem;line-height:1.45;font-weight:600;color:inherit}
+[data-page="data"] .card{gap:.8rem}
 [data-page="data"] .card__content{display:flex;flex-direction:column;min-width:0}
 /* Legacy `.completed-row{align-items:center}` and its `!important` column flip
    at <=640px both fight the Tailwind classes the row now carries. */
@@ -863,13 +823,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 [data-page="data"] .data-course-link{display:inline-flex;min-height:2.75rem;align-items:center;padding-inline:.5rem;color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:.2em}
 [data-page="data"] .data-course-link:focus-visible{border-radius:.375rem;outline:3px solid var(--focus);outline-offset:2px}
 [data-page="data"] .empty-panel{padding:2rem 1rem}
-
-/* The assistant page keeps its legacy layout classes; only the controls moved
-   to HeroUI. These rules stop the legacy chip/composer styling from flattening
-   the HeroUI buttons that replaced the bare `<button>`s. */
-[data-page="assistant"] .assistant-examples .button,[data-page="assistant"] .assistant-followups .button{min-height:2.75rem;border-radius:999px}
-[data-page="assistant"] .assistant-composer{display:flex;flex-direction:column}
-/* === T36 data + assistant — end ============================================ */
+/* === T36 data — end ======================================================== */
 /* === T34 explore page — begin === */
 /* Per-component stylesheets for what src/pages/explore/** newly adopts.
    Everything else the page uses (button, chip, input, input-group, label,
@@ -1174,8 +1128,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .secondary:not(:disabled):hover{background:var(--default-hover);border-color:var(--border-strong)}
 .feature-grid span{background:var(--surface)}
 .updating-indicator{background:var(--foreground);color:var(--background)}
-.hero{color:var(--on-green)}
-.hero p{color:color-mix(in oklab,var(--on-green) 82%,var(--green))}
 
 /* --- CourseCard body copy that still came from the legacy sheet ----------- */
 .reasons{color:var(--surface-foreground)}

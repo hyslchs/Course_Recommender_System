@@ -227,11 +227,20 @@ describe("CourseCard", () => {
   });
 
   it("announces cautions through an alert with an indicator, not colour alone", () => {
-    const { container } = render(<Providers><CourseCard cautions={["這門課去年停開過。"]} course={course()} /></Providers>);
+    const { container } = render(<Providers><CourseCard course={course({
+      eligibility_rules: [{
+        kind: "course_prerequisite",
+        reason_code: "course_prerequisite",
+        source_field: "prerequisite",
+        message: "須先修程式設計",
+        evidence: "須先修程式設計",
+        value: { course_name: "程式設計" },
+      }],
+    })} /></Providers>);
     const alert = screen.getByRole("status");
     expect(alert).toHaveClass("alert--warning");
     expect(alert).toHaveTextContent("修課前請確認");
-    expect(alert).toHaveTextContent("這門課去年停開過。");
+    expect(alert).toHaveTextContent("本課程設有先修條件，請確認你是否已修畢。");
     expect(container.querySelector(".alert__indicator")).not.toBeNull();
   });
   it("shows course-search counts in the collapsed card metadata", async () => {

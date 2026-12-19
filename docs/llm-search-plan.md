@@ -1,6 +1,6 @@
 # 推薦搜尋的 LLM 解析流程
 
-推薦頁把完整句子交給後端解析一次。模型只拆解需求，不閱讀課程全文、不推薦課程，也不執行篩選。
+啟用搜尋判讀時，推薦頁把完整句子交給後端解析一次。大型語言模型（LLM）負責辨識主題和篩選條件，瀏覽器負責篩選及排序。未啟用判讀時，整句直接作為學習主題。
 
 ```mermaid
 flowchart TD
@@ -57,10 +57,12 @@ flowchart TD
 安裝 `pyproject.toml` 中的執行依賴（包含 `openai>=2.0,<3`），並在伺服器設定：
 
 - `OPENAI_API_KEY`：後端使用的金鑰，不會傳到瀏覽器。
-- `FJU_SEARCH_PLAN_ENABLED=1` 開啟搜尋判讀，`FJU_AI_ASSISTANT_ENABLED=0` 關閉課程助理。這是正式站 Compose 的預設組合，修改後需重建容器。直接啟動後端而未指定開關時，沿用有金鑰就啟用兩項服務的舊行為。沒有金鑰時兩項皆關閉。
+- `FJU_SEARCH_PLAN_ENABLED` 預設為 `1`。有金鑰時啟用搜尋判讀，設為 `0` 或留空金鑰即可停用。使用 Docker Compose 時，變更設定後需重新建立應用容器。
 - `FJU_SEARCH_MODEL`：支援 Responses API 結構化輸出的模型；留空時沿用 `FJU_AI_MODEL`。本次架構修改未宣稱任何模型已通過準確度或成本評估。
 - `FJU_SEARCH_REASONING_EFFORT`：預設 `none`，必須是選用模型支援的設定。
-- 超時、每分鐘流量與每月額度沿用 `FJU_AI_*` 設定；解析與 AI 助理共用每月使用額度。
+- `FJU_AI_TIMEOUT_SECONDS` 預設為 25 秒。`FJU_AI_REQUESTS_PER_MINUTE` 預設限制每個來源 IP 在 60 秒內最多送出 10 次判讀。
+- `FJU_AI_MONTHLY_REQUEST_LIMIT` 預設為全站每月 10,000 次。系統在送交模型前計次，判讀失敗仍計入額度。每月依應用程式所在時區換月。
+- `FJU_AI_USAGE_DB` 指定用量統計資料庫。沿用原有資料庫即可保留本月計數。本站向量比對和手動篩選不扣判讀額度。
 
 未啟用搜尋判讀時，推薦頁把整句當成學習主題，時間與學分等條件需手動設定。已啟用但解析失敗時，搜尋會顯示錯誤並保留原結果及篩選。系統不會悄悄退回另一套句子解析規則。探索課程頁的手動篩選不依賴 LLM。
 
@@ -114,6 +116,6 @@ pnpm exec vite
 
 後端 `search_plan.py` 是推薦搜尋唯一的自然語言解析入口。前端 `searchPlan.ts` 只編譯條件，不分析句型；`courseFilters.ts` 與既有推薦引擎執行篩選與排序。原本刪除句子片段的 `subjectQuery.ts` 已移除。
 
-推薦頁已移除舊的複合查詢排序。AI 助理仍使用 `queryAnalysis.ts`，查詢路由產物也保留供相容功能使用。`FJU_COMPOUND_QUERY_ENABLED` 不控制推薦頁的 LLM 解析。
+舊版複合查詢的路由產物仍保留供相容功能使用。推薦頁的 LLM 解析由 `FJU_SEARCH_PLAN_ENABLED` 控制，與 `FJU_COMPOUND_QUERY_ENABLED` 無關。
 
 後端測試涵蓋非法欄位、值、來源、矛盾、拒答、額度與 API 錯誤；前端測試涵蓋共用狀態、排除節次、資料不足、先篩選再截取候選、只有條件、移除標籤及失敗時保留原設定。模擬模型回應的測試不能當成真實模型的準確度測試。

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { artifactCacheKey, embedQuery, embedQueryDetailed } from "./api";
+import { artifactCacheKey, embedQuery, embedQueryDetailed, parseSearchPlan } from "./api";
 import type { ArtifactManifest } from "@/domain/types";
 import { checkedWeeklyScores } from "@/domain/weeklyScores";
 
@@ -72,6 +72,36 @@ describe("artifact cache keys", () => {
     expect(artifactCacheKey(withCounts, "catalog", ["catalog.json", "course-search-counts.json"])).not.toBe(
       artifactCacheKey(changed, "catalog", ["catalog.json", "course-search-counts.json"]),
     );
+  });
+});
+
+describe("search plan API", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("sends only the search sentence for parsing and returns the topic for vector matching", async () => {
+    const plan = {
+      semanticQuery: "Python",
+      filters: [{ field: "weekdays", operator: "include", values: ["5"], source: "Friday" }],
+      unsupported: [],
+      options: { weekdays: [{ value: "5", label: "Friday" }] },
+      version: "llm-search-plan-v1",
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(plan));
+    const text = "Python on Friday";
+    await expect(parseSearchPlan(text)).resolves.toEqual(plan);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/search-plan", expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }));
+  });
+
+  it("surfaces the server's quota message without automatically resending the search", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ detail: "Monthly limit reached" }, { status: 429 }),
+    );
+    await expect(parseSearchPlan("Python")).rejects.toThrow("Monthly limit reached");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

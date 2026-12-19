@@ -1,7 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import {
-  askCourseAssistant,
   embedQuery,
   embedQueryDetailed,
   getCatalog,
@@ -17,11 +16,10 @@ import {
   preloadRecommendationAssets,
   parseSearchPlan,
 } from "./api";
-import { analyzeQuery } from "@/domain/queryAnalysis";
 import { checkedWeeklyScores, weeklyMatches, type WeeklyMatches, type WeeklyPassage } from "@/domain/weeklyScores";
 import { applySearchPlan, type SearchPlan } from "@/domain/searchPlan";
 import type { RecommendFilters } from "@/domain/courseFilters";
-import type { AIAnswer, AIAskContext, AIHistoryTurn, Course, CourseSummary, HardConstraints, Profile, Recommendation } from "@/domain/types";
+import type { Course, CourseSummary, Profile, Recommendation } from "@/domain/types";
 import type { QueryCacheState, RecommendationAssetState } from "./api";
 
 /**
@@ -249,28 +247,6 @@ export function useRecommendationSources(parseConditions: boolean) {
         assetState,
         queryCacheState: query.queryCacheState,
       };
-    },
-  });
-}
-
-export interface AssistantAsk {
-  question: string;
-  history: AIHistoryTurn[];
-  context: AIAskContext;
-}
-
-export function useAskCourseAssistant() {
-  return useMutation({
-    mutationFn: async ({ question, history, context }: AssistantAsk): Promise<AIAnswer> => {
-      const catalog = await getCatalog();
-      const analysis = analyzeQuery(question, { catalog });
-      return askCourseAssistant({
-        request_id: crypto.randomUUID(),
-        question,
-        history,
-        context,
-        hard_constraints: analysis.hardConstraints as HardConstraints,
-      });
     },
   });
 }

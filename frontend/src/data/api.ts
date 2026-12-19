@@ -1,7 +1,7 @@
 ﻿import { getRecord, putRecord } from "./db";
 import { setAnalyticsInstrumentationV3, setAnalyticsProvenance, track } from "@/analytics/client";
 import type { ApiEndpointName } from "@/analytics/events";
-import type { AIAnswer, AIAskContext, AIHistoryTurn, ArtifactManifest, Course, DepartmentCatalog, EmbeddingIndex, HardConstraints } from "@/domain/types";
+import type { ArtifactManifest, Course, DepartmentCatalog, EmbeddingIndex } from "@/domain/types";
 import type { RouteBundle, RouteInfo } from "@/domain/queryAnalysis";
 import type { SearchPlan } from "@/domain/searchPlan";
 import type { WeeklyPassage } from "@/domain/weeklyScores";
@@ -442,24 +442,16 @@ export async function embedQueries(texts: string[]): Promise<{ vectors: Float32A
 }
 
 export async function getFeatures() {
-  const features = await getJson<{ search_plan_enabled?: boolean; compound_query_enabled: boolean; query_analysis_version: string; analytics_enabled?: boolean; analytics_instrumentation_v3?: boolean; ai_assistant_enabled?: boolean; ai_model?: string; ai_max_question_chars?: number }>("features", "/api/v1/features");
+  const features = await getJson<{
+    search_plan_enabled?: boolean;
+    compound_query_enabled: boolean;
+    query_analysis_version: string;
+    analytics_enabled?: boolean;
+    analytics_instrumentation_v3?: boolean;
+  }>("features", "/api/v1/features");
   setAnalyticsInstrumentationV3(features.analytics_instrumentation_v3 === true);
   setAnalyticsProvenance({ client_query_analysis_version: features.query_analysis_version });
   return features;
-}
-
-export async function askCourseAssistant(input: {
-  request_id: string;
-  question: string;
-  history: AIHistoryTurn[];
-  context: AIAskContext;
-  hard_constraints: HardConstraints;
-}): Promise<AIAnswer> {
-  return getJson<AIAnswer>("ai_ask", "/api/v1/ai/ask", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
 }
 
 export async function getRouteBundle(): Promise<RouteBundle> {

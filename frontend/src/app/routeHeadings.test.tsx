@@ -7,7 +7,6 @@ import { FeedbackProvider } from "@/components/ui";
 import type { Profile, SchedulePlan } from "@/domain/types";
 
 const apiMocks = vi.hoisted(() => ({
-  askCourseAssistant: vi.fn(),
   embedQuery: vi.fn(),
   getCatalog: vi.fn(),
   getClassGroups: vi.fn(),
